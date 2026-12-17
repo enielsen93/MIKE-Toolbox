@@ -1,7 +1,7 @@
 {
   "type" : "CIMLayerDocument",
-  "version" : "3.5.0",
-  "build" : 57366,
+  "version" : "3.6.0",
+  "build" : 59527,
   "layers" : [
     "CIMPATH=Map/JJV_032.json"
   ],
@@ -17,7 +17,7 @@
       "useSourceMetadata" : false,
       "layerElevation" : {
         "type" : "CIMLayerElevationSurface",
-        "elevationSurfaceLayerURI" : "CIMPATH=Map/581a1ae26e9a4f7bbf867358b2b0df35.json"
+        "elevationSurfaceLayerURI" : "CIMPATH=Map/3e787da6c12347d9a723c57245887908.json"
       },
       "expanded" : true,
       "layerType" : "Operational",
@@ -52,11 +52,11 @@
         },
         "dataConnection" : {
           "type" : "CIMSqlQueryDataConnection",
-          "workspaceConnectionString" : "AUTHENTICATION_MODE=OSA;DATABASE=..\\..\\..\\..\\..\\Aarhus Vand\\Jens Juuls Vej\\MIKE_URBAN\\JJV_032\\JJV_032.sqlite",
+          "workspaceConnectionString" : "DATABASE=..\\..\\..\\..\\..\\KPRP\\KPRP_067A\\KPRP_067A_spill_and_bolt.sqlite",
           "workspaceFactory" : "Sql",
           "dataset" : "main.%msm_Node",
           "datasetType" : "esriDTFeatureClass",
-          "sqlQuery" : "select muid, altid, active, typeno, invertlevel, groundlevel, diameter, branchid, branchchainage, criticallevel, lossparid, geometryid, lossparno, losstypeno, losscoeffkm, losscoeffcontraction, losscoefftotal, effareano, pmtypeno, pmlevel, covertypeno, bufferpressure, spillcoef, qhtypeno, outletqhid, inletcontrolno, maxinlet, infiltrationno, initialwl, infconstvalue, kfsside, porosityfill, kfsbottomno, kfsbottom, datasource, assetname, submodelno, description, element_s, nettypeno, geometry, enabled from main.msm_Node",
+          "sqlQuery" : "select muid, altid, active, enabled, typeno, invertlevel, groundlevel, diameter, branchid, branchchainage, criticallevel, lossparid, geometryid, lossparno, losstypeno, losscoeffkm, losscoeffcontraction, losscoefftotal, effareano, pmtypeno, pmlevel, covertypeno, bufferpressure, spillcoef, qhtypeno, outletqhid, inletcontrolno, maxinlet, infiltrationno, initialwl, infconstvalue, kfsside, porosityfill, kfsbottomno, kfsbottom, datasource, assetname, submodelno, description, element_s, nettypeno, geometry from msm_Node",
           "srid" : "-1",
           "spatialReference" : {
             "wkid" : null,
@@ -74,10 +74,10 @@
           "oIDFields" : "muid",
           "geometryType" : "esriGeometryPoint",
           "extent" : {
-            "xmin" : 570628.31988529861,
-            "ymin" : 6222227.27008059621,
-            "xmax" : 573422.140075698495,
-            "ymax" : 6226147.5800780952,
+            "xmin" : 715373.140075683594,
+            "ymin" : 6178881.85711669922,
+            "xmax" : 718077.709899902344,
+            "ymax" : 6183220.55810546875,
             "spatialReference" : {
               "wkid" : null,
               "xyTolerance" : 9.9999999999999995e-07,
@@ -99,7 +99,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "altid",
@@ -107,7 +108,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "active",
@@ -115,7 +117,17 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "enabled",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "typeno",
@@ -123,7 +135,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "invertlevel",
@@ -131,7 +144,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "groundlevel",
@@ -139,7 +153,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "diameter",
@@ -147,7 +162,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "branchid",
@@ -155,7 +171,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "branchchainage",
@@ -163,7 +180,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "criticallevel",
@@ -171,7 +189,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "lossparid",
@@ -179,7 +198,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "geometryid",
@@ -187,7 +207,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "lossparno",
@@ -195,7 +216,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "losstypeno",
@@ -203,7 +225,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "losscoeffkm",
@@ -211,7 +234,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "losscoeffcontraction",
@@ -219,7 +243,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "losscoefftotal",
@@ -227,7 +252,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "effareano",
@@ -235,7 +261,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "pmtypeno",
@@ -243,7 +270,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "pmlevel",
@@ -251,7 +279,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "covertypeno",
@@ -259,7 +288,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "bufferpressure",
@@ -267,7 +297,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "spillcoef",
@@ -275,7 +306,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "qhtypeno",
@@ -283,7 +315,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "outletqhid",
@@ -291,7 +324,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "inletcontrolno",
@@ -299,7 +333,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "maxinlet",
@@ -307,7 +342,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "infiltrationno",
@@ -315,7 +351,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "initialwl",
@@ -323,7 +360,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "infconstvalue",
@@ -331,7 +369,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "kfsside",
@@ -339,7 +378,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "porosityfill",
@@ -347,7 +387,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "kfsbottomno",
@@ -355,7 +396,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "kfsbottom",
@@ -363,7 +405,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "datasource",
@@ -371,7 +414,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "assetname",
@@ -379,7 +423,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "submodelno",
@@ -387,7 +432,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "description",
@@ -395,7 +441,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "element_s",
@@ -403,7 +450,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "nettypeno",
@@ -411,13 +459,14 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "geometry",
               "type" : "esriFieldTypeGeometry",
               "isNullable" : true,
-              "length" : 4,
+              "length" : 8,
               "precision" : 0,
               "scale" : 0,
               "geometryDef" : {
@@ -438,15 +487,8 @@
                   "falseM" : -100000,
                   "mUnits" : 10000
                 }
-              }
-            },
-            {
-              "name" : "enabled",
-              "type" : "esriFieldTypeInteger",
-              "isNullable" : true,
-              "length" : 4,
-              "precision" : 0,
-              "scale" : 0
+              },
+              "dbmsType" : 8
             }
           ],
           "spatialStorageType" : 11,
@@ -544,7 +586,7 @@
       "labelClasses" : [
         {
           "type" : "CIMLabelClass",
-          "expression" : "def convertToFloat(txt):\r\n  number = float(txt) if not \",\" in txt else float(txt.replace(\",\",\".\"))\r\n  return number\r\ndef FindLabel ( [MUID] , [InvertLevel] , [GroundLevel], [Diameter], [CriticalLevel], [LossParID], [LossParNo], [CoverTypeNo] ):\r\n  labelstr = \"%s\" % [MUID]\r\n  display_headloss = False\r\n  if [Diameter]:\r\n    labelstr += u\"\\nØ%d\" % (convertToFloat([Diameter])*1000)\r\n  if [CriticalLevel]:\r\n    labelstr += \"\\nKK:%1.2f\" % ( convertToFloat([CriticalLevel] ))\r\n  if [GroundLevel]:\r\n    labelstr += \"\\nDK:%1.2f\" % ( convertToFloat([GroundLevel] ))\r\n  if [InvertLevel]:\r\n    labelstr += \"\\nBK:%1.2f\" % ( convertToFloat([InvertLevel]) )\r\n  if [GroundLevel] and [InvertLevel]: labelstr += \"\\nD:%1.2f\" % ( convertToFloat([GroundLevel]) - convertToFloat([InvertLevel]) )\r\n  if display_headloss and [LossParID]:\r\n    import re\r\n    labelstr += \"\\n\" + \"\".join([word[0] for word in re.split(\"[_() -]\", [LossParID]) if len(word)>0 and word[0].isalpha()])\r\n  if display_headloss and ([LossParNo] == True or [LossParNo] == \"True\"):\r\n    labelstr += \"(cf: ??)\"\r\n  if display_headloss and [CoverTypeNo] == \"Sealed\":\r\n    labelstr += \"\\nSealed\"\r\n  return labelstr",
+          "expression" : "def convertToFloat(txt):\r\n  number = float(txt) if not \",\" in txt else float(txt.replace(\",\",\".\"))\r\n  return number\r\ndef FindLabel ( [MUID] , [InvertLevel] , [GroundLevel], [Diameter], [CriticalLevel], [LossParID], [LossParNo], [CoverTypeNo] ):\r\n  labelstr = \"%s\" % [MUID]\r\n  display_headloss = False\r\n  display_covertypeno = False\r\n  if [Diameter]:\r\n    labelstr += u\"\\nØ%d\" % (convertToFloat([Diameter])*1000)\r\n  if [CriticalLevel]:\r\n    labelstr += \"\\nKK:%1.2f\" % ( convertToFloat([CriticalLevel] ))\r\n  if [GroundLevel]:\r\n    labelstr += \"\\nDK:%1.2f\" % ( convertToFloat([GroundLevel] ))\r\n  if [InvertLevel]:\r\n    labelstr += \"\\nBK:%1.2f\" % ( convertToFloat([InvertLevel]) )\r\n  if [GroundLevel] and [InvertLevel]: labelstr += \"\\nD:%1.2f\" % ( convertToFloat([GroundLevel]) - convertToFloat([InvertLevel]) )\r\n  if display_headloss and [LossParID]:\r\n    import re\r\n    labelstr += \"\\n\" + \"\".join([word[0] for word in re.split(\"[_() -]\", [LossParID]) if len(word)>0 and word[0].isalpha()])\r\n  if display_headloss and ([LossParNo] == True or [LossParNo] == \"True\"):\r\n    labelstr += \"(cf: ??)\"\r\n  if display_covertypeno:\r\n    if [CoverTypeNo] == '2':\r\n      labelstr += \"\\nSealed\"\r\n    elif [CoverTypeNo] == '3':\r\n      labelstr += \"\\nSpilling\"\r\n  return labelstr",
           "expressionEngine" : "Python",
           "featuresToLabel" : "AllVisibleFeatures",
           "maplexLabelPlacementProperties" : {
@@ -826,7 +868,7 @@
         },
         {
           "type" : "CIMLabelClass",
-          "expression" : "def convertToFloat(txt):\r\n  number = float(txt) if not \",\" in txt else float(txt.replace(\",\",\".\"))\r\n  return number\r\ndef FindLabel ( [MUID] , [InvertLevel] , [GroundLevel], [Diameter], [CriticalLevel], [LossParID], [LossParNo], [CoverTypeNo] ):\r\n  labelstr = \"%s\" % [MUID]\r\n  display_headloss = False\r\n  if [Diameter]:\r\n    labelstr += u\"\\nØ%d\" % (convertToFloat([Diameter])*1000)\r\n  if [CriticalLevel]:\r\n    labelstr += \"\\nKK:%1.2f\" % ( convertToFloat([CriticalLevel] ))\r\n  if [GroundLevel]:\r\n    labelstr += \"\\nDK:%1.2f\" % ( convertToFloat([GroundLevel] ))\r\n  if [InvertLevel]:\r\n    labelstr += \"\\nBK:%1.2f\" % ( convertToFloat([InvertLevel]) )\r\n  if [GroundLevel] and [InvertLevel]: labelstr += \"\\nD:%1.2f\" % ( convertToFloat([GroundLevel]) - convertToFloat([InvertLevel]) )\r\n  if display_headloss and [LossParID]:\r\n    import re\r\n    labelstr += \"\\n\" + \"\".join([word[0] for word in re.split(\"[_() -]\", [LossParID]) if len(word)>0 and word[0].isalpha()])\r\n  if display_headloss and ([LossParNo] == True or [LossParNo] == \"True\"):\r\n    labelstr += \"(cf: ??)\"\r\n  if display_headloss and [CoverTypeNo] == \"Sealed\":\r\n    labelstr += \"\\nSealed\"\r\n  return labelstr",
+          "expression" : "def convertToFloat(txt):\n  number = float(txt) if not \",\" in txt else float(txt.replace(\",\",\".\"))\n  return number\ndef FindLabel ( [MUID] , [InvertLevel] , [GroundLevel], [Diameter], [CriticalLevel], [LossParID], [LossParNo], [CoverTypeNo] ):\n  labelstr = \"%s\" % [MUID]\n  display_headloss = False\n  if [Diameter]:\n    labelstr += u\"\\nØ%d\" % (convertToFloat([Diameter])*1000)\n  if [CriticalLevel]:\n    labelstr += \"\\nKK:%1.2f\" % ( convertToFloat([CriticalLevel] ))\n  if [GroundLevel]:\n    labelstr += \"\\nDK:%1.2f\" % ( convertToFloat([GroundLevel] ))\n  if [InvertLevel]:\n    labelstr += \"\\nBK:%1.2f\" % ( convertToFloat([InvertLevel]) )\n  if [GroundLevel] and [InvertLevel]: labelstr += \"\\nD:%1.2f\" % ( convertToFloat([GroundLevel]) - convertToFloat([InvertLevel]) )\n  if display_headloss and [LossParID]:\n    import re\n    labelstr += \"\\n\" + \"\".join([word[0] for word in re.split(\"[_() -]\", [LossParID]) if len(word)>0 and word[0].isalpha()])\n  if display_headloss and ([LossParNo] == True or [LossParNo] == \"True\"):\n    labelstr += \"(cf: ??)\"\n  if display_headloss and [CoverTypeNo] == \"Sealed\":\n    labelstr += \"\\nSealed\"\n  return labelstr",
           "expressionEngine" : "Python",
           "featuresToLabel" : "AllVisibleFeatures",
           "maplexLabelPlacementProperties" : {
@@ -1108,7 +1150,7 @@
         },
         {
           "type" : "CIMLabelClass",
-          "expression" : "def convertToFloat(txt):\r\n  number = float(txt) if not \",\" in txt else float(txt.replace(\",\",\".\"))\r\n  return number\r\ndef FindLabel ( [MUID] , [InvertLevel] , [GroundLevel], [Diameter], [CriticalLevel], [LossParID], [LossParNo], [CoverTypeNo] ):\r\n  labelstr = \"%s\" % [MUID]\r\n  display_headloss = False\r\n  if [Diameter]:\r\n    labelstr += u\"\\nØ%d\" % (convertToFloat([Diameter])*1000)\r\n  if [CriticalLevel]:\r\n    labelstr += \"\\nKK:%1.2f\" % ( convertToFloat([CriticalLevel] ))\r\n  if [GroundLevel]:\r\n    labelstr += \"\\nDK:%1.2f\" % ( convertToFloat([GroundLevel] ))\r\n  if [InvertLevel]:\r\n    labelstr += \"\\nBK:%1.2f\" % ( convertToFloat([InvertLevel]) )\r\n  if [GroundLevel] and [InvertLevel]: labelstr += \"\\nD:%1.2f\" % ( convertToFloat([GroundLevel]) - convertToFloat([InvertLevel]) )\r\n  if display_headloss and [LossParID]:\r\n    import re\r\n    labelstr += \"\\n\" + \"\".join([word[0] for word in re.split(\"[_() -]\", [LossParID]) if len(word)>0 and word[0].isalpha()])\r\n  if display_headloss and ([LossParNo] == True or [LossParNo] == \"True\"):\r\n    labelstr += \"(cf: ??)\"\r\n  if display_headloss and [CoverTypeNo] == \"Sealed\":\r\n    labelstr += \"\\nSealed\"\r\n  return labelstr",
+          "expression" : "def convertToFloat(txt):\n  number = float(txt) if not \",\" in txt else float(txt.replace(\",\",\".\"))\n  return number\ndef FindLabel ( [MUID] , [InvertLevel] , [GroundLevel], [Diameter], [CriticalLevel], [LossParID], [LossParNo], [CoverTypeNo] ):\n  labelstr = \"%s\" % [MUID]\n  display_headloss = False\n  if [Diameter]:\n    labelstr += u\"\\nØ%d\" % (convertToFloat([Diameter])*1000)\n  if [CriticalLevel]:\n    labelstr += \"\\nKK:%1.2f\" % ( convertToFloat([CriticalLevel] ))\n  if [GroundLevel]:\n    labelstr += \"\\nDK:%1.2f\" % ( convertToFloat([GroundLevel] ))\n  if [InvertLevel]:\n    labelstr += \"\\nBK:%1.2f\" % ( convertToFloat([InvertLevel]) )\n  if [GroundLevel] and [InvertLevel]: labelstr += \"\\nD:%1.2f\" % ( convertToFloat([GroundLevel]) - convertToFloat([InvertLevel]) )\n  if display_headloss and [LossParID]:\n    import re\n    labelstr += \"\\n\" + \"\".join([word[0] for word in re.split(\"[_() -]\", [LossParID]) if len(word)>0 and word[0].isalpha()])\n  if display_headloss and ([LossParNo] == True or [LossParNo] == \"True\"):\n    labelstr += \"(cf: ??)\"\n  if display_headloss and [CoverTypeNo] == \"Sealed\":\n    labelstr += \"\\nSealed\"\n  return labelstr",
           "expressionEngine" : "Python",
           "featuresToLabel" : "AllVisibleFeatures",
           "maplexLabelPlacementProperties" : {
@@ -1793,6 +1835,115 @@
                   }
                 ],
                 "visible" : true
+              },
+              {
+                "type" : "CIMUniqueValueClass",
+                "label" : "Knudepunkt",
+                "patch" : "Default",
+                "symbol" : {
+                  "type" : "CIMSymbolReference",
+                  "symbol" : {
+                    "type" : "CIMPointSymbol",
+                    "symbolLayers" : [
+                      {
+                        "type" : "CIMVectorMarker",
+                        "enable" : true,
+                        "colorLocked" : true,
+                        "anchorPointUnits" : "Relative",
+                        "dominantSizeAxis3D" : "Z",
+                        "size" : 3,
+                        "billboardMode3D" : "FaceNearPlane",
+                        "frame" : {
+                          "xmin" : -2,
+                          "ymin" : -2,
+                          "xmax" : 2,
+                          "ymax" : 2
+                        },
+                        "markerGraphics" : [
+                          {
+                            "type" : "CIMMarkerGraphic",
+                            "geometry" : {
+                              "curveRings" : [
+                                [
+                                  [
+                                    0,
+                                    2
+                                  ],
+                                  {
+                                    "a" : [
+                                      [
+                                        0,
+                                        2
+                                      ],
+                                      [
+                                        4.5170456605494683e-16,
+                                        0
+                                      ],
+                                      0,
+                                      1
+                                    ]
+                                  }
+                                ]
+                              ]
+                            },
+                            "symbol" : {
+                              "type" : "CIMPolygonSymbol",
+                              "symbolLayers" : [
+                                {
+                                  "type" : "CIMSolidStroke",
+                                  "enable" : true,
+                                  "capStyle" : "Round",
+                                  "joinStyle" : "Round",
+                                  "lineStyle3D" : "Strip",
+                                  "miterLimit" : 10,
+                                  "width" : 1,
+                                  "height3D" : 1,
+                                  "anchor3D" : "Center",
+                                  "color" : {
+                                    "type" : "CIMRGBColor",
+                                    "values" : [
+                                      0,
+                                      0,
+                                      0,
+                                      100
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type" : "CIMSolidFill",
+                                  "enable" : true,
+                                  "color" : {
+                                    "type" : "CIMRGBColor",
+                                    "values" : [
+                                      0,
+                                      0,
+                                      0,
+                                      100
+                                    ]
+                                  }
+                                }
+                              ],
+                              "angleAlignment" : "Map"
+                            }
+                          }
+                        ],
+                        "respectFrame" : true
+                      }
+                    ],
+                    "haloSize" : 1,
+                    "scaleX" : 1,
+                    "angleAlignment" : "Map"
+                  }
+                },
+                "values" : [
+                  {
+                    "type" : "CIMUniqueValue",
+                    "fieldValues" : [
+                      "4"
+                    ]
+                  }
+                ],
+                "visible" : true
               }
             ]
           }
@@ -1814,7 +1965,7 @@
       "useSourceMetadata" : false,
       "layerElevation" : {
         "type" : "CIMLayerElevationSurface",
-        "elevationSurfaceLayerURI" : "CIMPATH=Map/581a1ae26e9a4f7bbf867358b2b0df35.json"
+        "elevationSurfaceLayerURI" : "CIMPATH=Map/3e787da6c12347d9a723c57245887908.json"
       },
       "expanded" : true,
       "layerType" : "Operational",
@@ -1850,11 +2001,11 @@
         },
         "dataConnection" : {
           "type" : "CIMSqlQueryDataConnection",
-          "workspaceConnectionString" : "AUTHENTICATION_MODE=OSA;DATABASE=..\\..\\..\\..\\..\\Aarhus Vand\\Jens Juuls Vej\\MIKE_URBAN\\JJV_032\\JJV_032.sqlite",
+          "workspaceConnectionString" : "DATABASE=..\\..\\..\\..\\..\\KPRP\\KPRP_067A\\KPRP_067A_spill_and_bolt.sqlite",
           "workspaceFactory" : "Sql",
           "dataset" : "main.%msm_Link",
           "datasetType" : "esriDTFeatureClass",
-          "sqlQuery" : "select muid, altid, active, fromnodeid, tonodeid, maxdx, typeno, description, length, uplevel, dwlevel, uplevel_c, dwlevel_c, slope, width, height, diameter, crsid, topographyid, materialid, frictypeno, fricno, manning, rough, hwcoef, pmapprno, nonreturnno, slot, slotno, grid, gridno, manbott, mantop, manexp, regulationtypeno, functionid, controlnodeaid, controlnodebid, flowregno, datasource, assetname, element_s, nettypeno, enabled, chainagedata, geometry, speclocalwaveno, waveapproximationtypeno, useroutingno, routingtypeno, routingdelay, routingshape from main.msm_Link",
+          "sqlQuery" : "select muid, altid, active, fromnodeid, tonodeid, maxdx, typeno, description, length, uplevel, dwlevel, uplevel_c, dwlevel_c, slope, width, height, diameter, crsid, topographyid, materialid, frictypeno, fricno, manning, rough, hwcoef, pmapprno, nonreturnno, slot, slotno, grid, gridno, manbott, mantop, manexp, regulationtypeno, functionid, controlnodeaid, controlnodebid, flowregno, datasource, assetname, element_s, nettypeno, enabled, chainagedata, speclocalwaveno, waveapproximationtypeno, useroutingno, routingtypeno, routingdelay, routingshape, geometry from msm_Link",
           "srid" : "-1",
           "spatialReference" : {
             "wkid" : null,
@@ -1872,10 +2023,10 @@
           "oIDFields" : "muid",
           "geometryType" : "esriGeometryPolyline",
           "extent" : {
-            "xmin" : 570628.31988529861,
-            "ymin" : 6222227.27008059621,
-            "xmax" : 573422.140075698495,
-            "ymax" : 6226147.5800780952,
+            "xmin" : 715373.140075683594,
+            "ymin" : 6178881.85711669922,
+            "xmax" : 718077.709899902344,
+            "ymax" : 6183220.55810546875,
             "spatialReference" : {
               "wkid" : null,
               "xyTolerance" : 9.9999999999999995e-07,
@@ -1897,7 +2048,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "altid",
@@ -1905,7 +2057,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "active",
@@ -1913,7 +2066,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "fromnodeid",
@@ -1921,7 +2075,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "tonodeid",
@@ -1929,7 +2084,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "maxdx",
@@ -1937,7 +2093,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "typeno",
@@ -1945,7 +2102,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "description",
@@ -1953,7 +2111,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "length",
@@ -1961,7 +2120,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "uplevel",
@@ -1969,7 +2129,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "dwlevel",
@@ -1977,7 +2138,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "uplevel_c",
@@ -1985,7 +2147,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "dwlevel_c",
@@ -1993,7 +2156,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "slope",
@@ -2001,7 +2165,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "width",
@@ -2009,7 +2174,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "height",
@@ -2017,7 +2183,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "diameter",
@@ -2025,7 +2192,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "crsid",
@@ -2033,7 +2201,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "topographyid",
@@ -2041,7 +2210,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "materialid",
@@ -2049,7 +2219,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "frictypeno",
@@ -2057,7 +2228,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "fricno",
@@ -2065,7 +2237,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "manning",
@@ -2073,7 +2246,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "rough",
@@ -2081,7 +2255,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "hwcoef",
@@ -2089,7 +2264,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "pmapprno",
@@ -2097,7 +2273,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "nonreturnno",
@@ -2105,7 +2282,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "slot",
@@ -2113,7 +2291,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "slotno",
@@ -2121,7 +2300,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "grid",
@@ -2129,7 +2309,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "gridno",
@@ -2137,7 +2318,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "manbott",
@@ -2145,7 +2327,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "mantop",
@@ -2153,7 +2336,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "manexp",
@@ -2161,7 +2345,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "regulationtypeno",
@@ -2169,7 +2354,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "functionid",
@@ -2177,7 +2363,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "controlnodeaid",
@@ -2185,7 +2372,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "controlnodebid",
@@ -2193,7 +2381,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "flowregno",
@@ -2201,7 +2390,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "datasource",
@@ -2209,7 +2399,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "assetname",
@@ -2217,7 +2408,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "element_s",
@@ -2225,7 +2417,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "nettypeno",
@@ -2233,7 +2426,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "enabled",
@@ -2241,7 +2435,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "chainagedata",
@@ -2249,13 +2444,68 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
+            },
+            {
+              "name" : "speclocalwaveno",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "waveapproximationtypeno",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "useroutingno",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "routingtypeno",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "routingdelay",
+              "type" : "esriFieldTypeDouble",
+              "isNullable" : true,
+              "length" : 8,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 4
+            },
+            {
+              "name" : "routingshape",
+              "type" : "esriFieldTypeDouble",
+              "isNullable" : true,
+              "length" : 8,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "geometry",
               "type" : "esriFieldTypeGeometry",
               "isNullable" : true,
-              "length" : 4,
+              "length" : 8,
               "precision" : 0,
               "scale" : 0,
               "geometryDef" : {
@@ -2276,55 +2526,8 @@
                   "falseM" : -100000,
                   "mUnits" : 10000
                 }
-              }
-            },
-            {
-              "name" : "speclocalwaveno",
-              "type" : "esriFieldTypeInteger",
-              "isNullable" : true,
-              "length" : 4,
-              "precision" : 0,
-              "scale" : 0
-            },
-            {
-              "name" : "waveapproximationtypeno",
-              "type" : "esriFieldTypeInteger",
-              "isNullable" : true,
-              "length" : 4,
-              "precision" : 0,
-              "scale" : 0
-            },
-            {
-              "name" : "useroutingno",
-              "type" : "esriFieldTypeInteger",
-              "isNullable" : true,
-              "length" : 4,
-              "precision" : 0,
-              "scale" : 0
-            },
-            {
-              "name" : "routingtypeno",
-              "type" : "esriFieldTypeInteger",
-              "isNullable" : true,
-              "length" : 4,
-              "precision" : 0,
-              "scale" : 0
-            },
-            {
-              "name" : "routingdelay",
-              "type" : "esriFieldTypeDouble",
-              "isNullable" : true,
-              "length" : 8,
-              "precision" : 0,
-              "scale" : 0
-            },
-            {
-              "name" : "routingshape",
-              "type" : "esriFieldTypeDouble",
-              "isNullable" : true,
-              "length" : 8,
-              "precision" : 0,
-              "scale" : 0
+              },
+              "dbmsType" : 8
             }
           ],
           "spatialStorageType" : 11,
@@ -3121,7 +3324,7 @@
       "useSourceMetadata" : false,
       "layerElevation" : {
         "type" : "CIMLayerElevationSurface",
-        "elevationSurfaceLayerURI" : "CIMPATH=Map/581a1ae26e9a4f7bbf867358b2b0df35.json"
+        "elevationSurfaceLayerURI" : "CIMPATH=Map/3e787da6c12347d9a723c57245887908.json"
       },
       "expanded" : true,
       "layerType" : "Operational",
@@ -3156,11 +3359,11 @@
         },
         "dataConnection" : {
           "type" : "CIMSqlQueryDataConnection",
-          "workspaceConnectionString" : "AUTHENTICATION_MODE=OSA;DATABASE=..\\..\\..\\..\\..\\Aarhus Vand\\Jens Juuls Vej\\MIKE_URBAN\\JJV_032\\JJV_032.sqlite",
+          "workspaceConnectionString" : "DATABASE=..\\..\\..\\..\\..\\KPRP\\KPRP_067A\\KPRP_067A_spill_and_bolt.sqlite",
           "workspaceFactory" : "Sql",
           "dataset" : "main.%msm_Weir",
           "datasetType" : "esriDTFeatureClass",
-          "sqlQuery" : "select muid, altid, active, fromnodeid, tonodeid, description, coeff, crestlevel, crestwidth, typeno, flapno, angleno, shape_length, qhid, weircrestid, controltypeno, maxcrestlevel, mincrestlevel, maxcrestlevelincreasespeed, maxcrestleveldecreasespeed, datasource, assetname, element_s, nettypeno, initiallevel, geometry, enabled from main.msm_Weir",
+          "sqlQuery" : "select muid, altid, active, enabled, fromnodeid, tonodeid, description, coeff, crestlevel, crestwidth, typeno, flapno, angleno, shape_length, qhid, weircrestid, controltypeno, maxcrestlevel, mincrestlevel, maxcrestlevelincreasespeed, maxcrestleveldecreasespeed, datasource, assetname, element_s, nettypeno, initiallevel, geometry from msm_Weir",
           "srid" : "-1",
           "spatialReference" : {
             "wkid" : null,
@@ -3178,10 +3381,10 @@
           "oIDFields" : "muid",
           "geometryType" : "esriGeometryPolyline",
           "extent" : {
-            "xmin" : 570916.070495598018,
-            "ymin" : 6222218.99151609838,
-            "xmax" : 573152.1641234979,
-            "ymax" : 6225127.30010989308,
+            "xmin" : 715373.140075683594,
+            "ymin" : 6178881.85711669922,
+            "xmax" : 718077.709899902344,
+            "ymax" : 6183220.55810546875,
             "spatialReference" : {
               "wkid" : null,
               "xyTolerance" : 9.9999999999999995e-07,
@@ -3203,7 +3406,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "altid",
@@ -3211,7 +3415,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "active",
@@ -3219,7 +3424,17 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "enabled",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "fromnodeid",
@@ -3227,7 +3442,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "tonodeid",
@@ -3235,7 +3451,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "description",
@@ -3243,7 +3460,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "coeff",
@@ -3251,7 +3469,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "crestlevel",
@@ -3259,7 +3478,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "crestwidth",
@@ -3267,7 +3487,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "typeno",
@@ -3275,7 +3496,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "flapno",
@@ -3283,7 +3505,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "angleno",
@@ -3291,7 +3514,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "shape_length",
@@ -3299,7 +3523,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "qhid",
@@ -3307,7 +3532,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "weircrestid",
@@ -3315,7 +3541,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "controltypeno",
@@ -3323,7 +3550,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "maxcrestlevel",
@@ -3331,7 +3559,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "mincrestlevel",
@@ -3339,7 +3568,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "maxcrestlevelincreasespeed",
@@ -3347,7 +3577,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "maxcrestleveldecreasespeed",
@@ -3355,7 +3586,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "datasource",
@@ -3363,7 +3595,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "assetname",
@@ -3371,7 +3604,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "element_s",
@@ -3379,7 +3613,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "nettypeno",
@@ -3387,7 +3622,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "initiallevel",
@@ -3395,13 +3631,14 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "geometry",
               "type" : "esriFieldTypeGeometry",
               "isNullable" : true,
-              "length" : 4,
+              "length" : 8,
               "precision" : 0,
               "scale" : 0,
               "geometryDef" : {
@@ -3422,15 +3659,8 @@
                   "falseM" : -100000,
                   "mUnits" : 10000
                 }
-              }
-            },
-            {
-              "name" : "enabled",
-              "type" : "esriFieldTypeInteger",
-              "isNullable" : true,
-              "length" : 4,
-              "precision" : 0,
-              "scale" : 0
+              },
+              "dbmsType" : 8
             }
           ],
           "spatialStorageType" : 11,
@@ -3998,7 +4228,7 @@
       "useSourceMetadata" : false,
       "layerElevation" : {
         "type" : "CIMLayerElevationSurface",
-        "elevationSurfaceLayerURI" : "CIMPATH=Map/581a1ae26e9a4f7bbf867358b2b0df35.json"
+        "elevationSurfaceLayerURI" : "CIMPATH=Map/3e787da6c12347d9a723c57245887908.json"
       },
       "expanded" : true,
       "layerType" : "Operational",
@@ -4033,11 +4263,11 @@
         },
         "dataConnection" : {
           "type" : "CIMSqlQueryDataConnection",
-          "workspaceConnectionString" : "AUTHENTICATION_MODE=OSA;DATABASE=..\\..\\..\\..\\..\\Aarhus Vand\\Jens Juuls Vej\\MIKE_URBAN\\JJV_032\\JJV_032.sqlite",
+          "workspaceConnectionString" : "DATABASE=..\\..\\..\\..\\..\\KPRP\\KPRP_067A\\KPRP_067A_spill_and_bolt.sqlite",
           "workspaceFactory" : "Sql",
           "dataset" : "main.%msm_Orifice",
           "datasetType" : "esriDTFeatureClass",
-          "sqlQuery" : "select muid, altid, active, description, flapno, invertlevel, diameter, width, height, typeno, crsid, controltypeno, dischargecoeff, fromnodeid, tonodeid, maxgatelevel, mingatelevel, maxgatelevelincreasespeed, maxgateleveldecreasespeed, nettypeno, element_s, assetname, datasource, bladetypeno, initiallevel, geometry, enabled from main.msm_Orifice",
+          "sqlQuery" : "select muid, altid, active, enabled, description, flapno, invertlevel, diameter, width, height, typeno, crsid, controltypeno, dischargecoeff, fromnodeid, tonodeid, maxgatelevel, mingatelevel, maxgatelevelincreasespeed, maxgateleveldecreasespeed, nettypeno, element_s, assetname, datasource, bladetypeno, initiallevel, geometry from msm_Orifice",
           "srid" : "-1",
           "spatialReference" : {
             "wkid" : null,
@@ -4055,10 +4285,10 @@
           "oIDFields" : "muid",
           "geometryType" : "esriGeometryPolyline",
           "extent" : {
-            "xmin" : 571272.550109893084,
-            "ymin" : 6222477.87707519531,
-            "xmax" : 572085.981323197484,
-            "ymax" : 6224634.59191899747,
+            "xmin" : 715373.140075683594,
+            "ymin" : 6178881.85711669922,
+            "xmax" : 718077.709899902344,
+            "ymax" : 6183220.55810546875,
             "spatialReference" : {
               "wkid" : null,
               "xyTolerance" : 9.9999999999999995e-07,
@@ -4080,7 +4310,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "altid",
@@ -4088,7 +4319,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "active",
@@ -4096,7 +4328,17 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "enabled",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "description",
@@ -4104,7 +4346,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "flapno",
@@ -4112,7 +4355,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "invertlevel",
@@ -4120,7 +4364,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "diameter",
@@ -4128,7 +4373,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "width",
@@ -4136,7 +4382,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "height",
@@ -4144,7 +4391,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "typeno",
@@ -4152,7 +4400,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "crsid",
@@ -4160,7 +4409,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "controltypeno",
@@ -4168,7 +4418,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "dischargecoeff",
@@ -4176,7 +4427,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "fromnodeid",
@@ -4184,7 +4436,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "tonodeid",
@@ -4192,7 +4445,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "maxgatelevel",
@@ -4200,7 +4454,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "mingatelevel",
@@ -4208,7 +4463,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "maxgatelevelincreasespeed",
@@ -4216,7 +4472,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "maxgateleveldecreasespeed",
@@ -4224,7 +4481,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "nettypeno",
@@ -4232,7 +4490,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "element_s",
@@ -4240,7 +4499,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "assetname",
@@ -4248,7 +4508,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "datasource",
@@ -4256,7 +4517,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "bladetypeno",
@@ -4264,7 +4526,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "initiallevel",
@@ -4272,13 +4535,14 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "geometry",
               "type" : "esriFieldTypeGeometry",
               "isNullable" : true,
-              "length" : 4,
+              "length" : 8,
               "precision" : 0,
               "scale" : 0,
               "geometryDef" : {
@@ -4299,15 +4563,8 @@
                   "falseM" : -100000,
                   "mUnits" : 10000
                 }
-              }
-            },
-            {
-              "name" : "enabled",
-              "type" : "esriFieldTypeInteger",
-              "isNullable" : true,
-              "length" : 4,
-              "precision" : 0,
-              "scale" : 0
+              },
+              "dbmsType" : 8
             }
           ],
           "spatialStorageType" : 11,
@@ -4359,7 +4616,7 @@
       "labelClasses" : [
         {
           "type" : "CIMLabelClass",
-          "expression" : "import math\r\n\r\ndef convertToFloat(txt):\r\n    number = float(txt) if not \",\" in txt else float(txt.replace(\",\", \".\"))\r\n    return number\r\n\r\ndef FindLabel ( [TypeNo] , [InvertLevel] , [Diameter] , [Width] , [Height], [CrsID]    ):\r\n  label = \"O: %1.2f\" % convertToFloat([InvertLevel] )\r\n  if [TypeNo] == 'Circular' or [TypeNo] == '1':\r\n    label += \" %d mm\" % (convertToFloat( [Diameter] )*1e3)\r\n  elif [TypeNo] == 'CRS' or [TypeNo] == '2':\r\n    label += \" CRS %s\" % [CrsID] \r\n  elif [TypeNo] == 'Rectangular' or [TypeNo] == '3':\r\n    label += \" rekt %dx%d mm\" % ( convertToFloat([Width])*1e3 , convertToFloat([Height])*1e3 )\r\n  return label ",
+          "expression" : "import math\n\ndef convertToFloat(txt):\n    number = float(txt) if not \",\" in txt else float(txt.replace(\",\", \".\"))\n    return number\n\ndef FindLabel ( [TypeNo] , [InvertLevel] , [Diameter] , [Width] , [Height], [CrsID]    ):\n  label = \"O: %1.2f\" % convertToFloat([InvertLevel] )\n  if [TypeNo] == 'Circular' or [TypeNo] == '1':\n    label += \" %d mm\" % (convertToFloat( [Diameter] )*1e3)\n  elif [TypeNo] == 'CRS' or [TypeNo] == '2':\n    label += \" CRS %s\" % [CrsID] \n  elif [TypeNo] == 'Rectangular' or [TypeNo] == '3':\n    label += \" rekt %dx%d mm\" % ( convertToFloat([Width])*1e3 , convertToFloat([Height])*1e3 )\n  return label ",
           "expressionEngine" : "Python",
           "featuresToLabel" : "AllVisibleFeatures",
           "maplexLabelPlacementProperties" : {
@@ -4746,7 +5003,7 @@
       "useSourceMetadata" : false,
       "layerElevation" : {
         "type" : "CIMLayerElevationSurface",
-        "elevationSurfaceLayerURI" : "CIMPATH=Map/581a1ae26e9a4f7bbf867358b2b0df35.json"
+        "elevationSurfaceLayerURI" : "CIMPATH=Map/3e787da6c12347d9a723c57245887908.json"
       },
       "expanded" : true,
       "layerType" : "Operational",
@@ -4781,11 +5038,11 @@
         },
         "dataConnection" : {
           "type" : "CIMSqlQueryDataConnection",
-          "workspaceConnectionString" : "AUTHENTICATION_MODE=OSA;DATABASE=..\\..\\..\\..\\..\\Aarhus Vand\\Jens Juuls Vej\\MIKE_URBAN\\JJV_032\\JJV_032.sqlite",
+          "workspaceConnectionString" : "DATABASE=..\\..\\..\\..\\..\\KPRP\\KPRP_067A\\KPRP_067A_spill_and_bolt.sqlite",
           "workspaceFactory" : "Sql",
           "dataset" : "main.%msm_Pump",
           "datasetType" : "esriDTFeatureClass",
-          "sqlQuery" : "select muid, altid, active, fromnodeid, tonodeid, qmaxsetid, qminsetid, wetwellsetpoint, regno, speedno, controltypeno, captypeno, dutypoint, startlevel, stoplevel, offset1, offset2, acctime, dectime, maxstartlevel, minstoplevel, mintimeon, mintimeoff, nettypeno, element_s, assetname, datasource, description, geometry, enabled from main.msm_Pump",
+          "sqlQuery" : "select muid, altid, active, enabled, fromnodeid, tonodeid, qmaxsetid, qminsetid, wetwellsetpoint, regno, speedno, controltypeno, captypeno, dutypoint, startlevel, stoplevel, offset1, offset2, acctime, dectime, maxstartlevel, minstoplevel, mintimeon, mintimeoff, nettypeno, element_s, assetname, datasource, description, geometry from msm_Pump",
           "srid" : "-1",
           "spatialReference" : {
             "wkid" : null,
@@ -4803,10 +5060,10 @@
           "oIDFields" : "muid",
           "geometryType" : "esriGeometryPolyline",
           "extent" : {
-            "xmin" : 571078.970092795789,
-            "ymin" : 6222251.19012449682,
-            "xmax" : 573128.061523400247,
-            "ymax" : 6226102.86010739952,
+            "xmin" : 715373.140075683594,
+            "ymin" : 6178881.85711669922,
+            "xmax" : 718077.709899902344,
+            "ymax" : 6183220.55810546875,
             "spatialReference" : {
               "wkid" : null,
               "xyTolerance" : 9.9999999999999995e-07,
@@ -4828,7 +5085,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "altid",
@@ -4836,7 +5094,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "active",
@@ -4844,7 +5103,17 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "enabled",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "fromnodeid",
@@ -4852,7 +5121,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "tonodeid",
@@ -4860,7 +5130,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "qmaxsetid",
@@ -4868,7 +5139,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "qminsetid",
@@ -4876,7 +5148,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "wetwellsetpoint",
@@ -4884,7 +5157,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "regno",
@@ -4892,7 +5166,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "speedno",
@@ -4900,7 +5175,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "controltypeno",
@@ -4908,7 +5184,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "captypeno",
@@ -4916,7 +5193,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "dutypoint",
@@ -4924,7 +5202,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "startlevel",
@@ -4932,7 +5211,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "stoplevel",
@@ -4940,7 +5220,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "offset1",
@@ -4948,7 +5229,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "offset2",
@@ -4956,7 +5238,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "acctime",
@@ -4964,7 +5247,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "dectime",
@@ -4972,7 +5256,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "maxstartlevel",
@@ -4980,7 +5265,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "minstoplevel",
@@ -4988,7 +5274,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "mintimeon",
@@ -4996,7 +5283,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "mintimeoff",
@@ -5004,7 +5292,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "nettypeno",
@@ -5012,7 +5301,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "element_s",
@@ -5020,7 +5310,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "assetname",
@@ -5028,7 +5319,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "datasource",
@@ -5036,7 +5328,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "description",
@@ -5044,13 +5337,14 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "geometry",
               "type" : "esriFieldTypeGeometry",
               "isNullable" : true,
-              "length" : 4,
+              "length" : 8,
               "precision" : 0,
               "scale" : 0,
               "geometryDef" : {
@@ -5071,15 +5365,8 @@
                   "falseM" : -100000,
                   "mUnits" : 10000
                 }
-              }
-            },
-            {
-              "name" : "enabled",
-              "type" : "esriFieldTypeInteger",
-              "isNullable" : true,
-              "length" : 4,
-              "precision" : 0,
-              "scale" : 0
+              },
+              "dbmsType" : 8
             }
           ],
           "spatialStorageType" : 11,
@@ -5482,7 +5769,7 @@
       "useSourceMetadata" : false,
       "layerElevation" : {
         "type" : "CIMLayerElevationSurface",
-        "elevationSurfaceLayerURI" : "CIMPATH=Map/581a1ae26e9a4f7bbf867358b2b0df35.json"
+        "elevationSurfaceLayerURI" : "CIMPATH=Map/3e787da6c12347d9a723c57245887908.json"
       },
       "expanded" : true,
       "layerType" : "Operational",
@@ -5729,7 +6016,7 @@
         },
         "dataConnection" : {
           "type" : "CIMStandardDataConnection",
-          "workspaceConnectionString" : "AUTHENTICATION_MODE=OSA;DATABASE=..\\..\\..\\..\\..\\Aarhus Vand\\Jens Juuls Vej\\MIKE_URBAN\\JJV_032\\JJV_032.sqlite",
+          "workspaceConnectionString" : "DATABASE=..\\..\\..\\..\\..\\KPRP\\KPRP_067A\\KPRP_067A_spill_and_bolt.sqlite",
           "workspaceFactory" : "Sql",
           "dataset" : "main.msm_CatchCon",
           "datasetType" : "esriDTFeatureClass"
@@ -6101,7 +6388,7 @@
       "useSourceMetadata" : false,
       "layerElevation" : {
         "type" : "CIMLayerElevationSurface",
-        "elevationSurfaceLayerURI" : "CIMPATH=Map/581a1ae26e9a4f7bbf867358b2b0df35.json"
+        "elevationSurfaceLayerURI" : "CIMPATH=Map/3e787da6c12347d9a723c57245887908.json"
       },
       "expanded" : true,
       "layerType" : "Operational",
@@ -6136,11 +6423,11 @@
         },
         "dataConnection" : {
           "type" : "CIMSqlQueryDataConnection",
-          "workspaceConnectionString" : "AUTHENTICATION_MODE=OSA;DATABASE=..\\..\\..\\..\\..\\Aarhus Vand\\Jens Juuls Vej\\MIKE_URBAN\\JJV_032\\JJV_032.sqlite",
+          "workspaceConnectionString" : "DATABASE=..\\..\\..\\..\\..\\KPRP\\KPRP_067A\\KPRP_067A_spill_and_bolt.sqlite",
           "workspaceFactory" : "Sql",
           "dataset" : "main.%msm_Catchment",
           "datasetType" : "esriDTFeatureClass",
-          "sqlQuery" : "select muid, altid, active, area, persons, hydrologicalmodelno, addflowno, addflow, rdiino, rdiiarea, parrdiiid, modelaimparea, modelaparaid, modelalocalno, modelaconctime, modelarfactor, modelailoss, modelacoeffno, modelatacoeff, modelatacurveid, modelbparbid, modelblocalno, modelblength, modelbslope, modelbaisteep, modelbaiflat, modelbapsmall, modelbapmedium, modelbaplarge, modelbmisteep, modelbmiflat, modelbmpsmall, modelbmpmedium, modelbmplarge, modelclength, modelcslope, modelc1effectivearea, modelc1parcid, modelc1localno, modelc1timeconst, modelc1lagtime, modelc1redfactor, modelc1iloss, modelc2imperviousarea, modelc2parcid, modelc2localno, modelc2timeconst, modelc2lagtime, modelc2redfactor, modelc2iloss, modeluhmareafactor, modeluhmmethodno, modeluhmcp, modeluhmsuhslope, modeluhmlossmodelno, modeluhminitloss, modeluhmconstloss, modeluhmrunoffcoeff, modeluhmcurvenum, modeluhmamc, modeluhminitabstractdepth, modeluhmlagtimemethodno, modeluhmlagtime, modeluhmhydrauliclength, modeluhmlagcurvenum, modeluhmslope, modeluhmsuhct, modeluhmsuhl, modeluhmsuhlc, modeluhmstreamslope, modeluhmbasfactor, swmm_tag, swmm_raingageid, swmm_loadtono, swmm_outletnodeid, swmm_outletcatchmentid, swmm_width, swmm_slope, swmm_impervious, swmm_snowpackid, swmm_nimperv, swmm_nperv, swmm_npervpatternid, swmm_dstorepatternid, swmm_dimperv, swmm_dperv, swmm_impervpctzero, swmm_routetono, swmm_pctrouted, swmm_curblength, swmm_infilpatternid, swmm_infiltrationmethodno, swmm_maxrate, swmm_minrate, swmm_maxinfil, swmm_decayrate, swmm_hregen, swmm_suction, swmm_conduct, swmm_initdef, swmm_runoffcn, swmm_conduct2, swmm_cregen, description, datasource, assetname, element_s, nettypeno, modeluhmhydrographtableid, geometry, enabled, includeautocalno, frictypeno, lossdefinition from main.msm_Catchment",
+          "sqlQuery" : "select muid, altid, active, enabled, area, persons, hydrologicalmodelno, addflowno, addflow, rdiino, rdiiarea, parrdiiid, modelaimparea, modelaparaid, modelalocalno, modelaconctime, modelarfactor, modelailoss, modelacoeffno, modelatacoeff, modelatacurveid, modelbparbid, modelblocalno, modelblength, modelbslope, modelbaisteep, modelbaiflat, modelbapsmall, modelbapmedium, modelbaplarge, modelbmisteep, modelbmiflat, modelbmpsmall, modelbmpmedium, modelbmplarge, modelclength, modelcslope, modelc1effectivearea, modelc1parcid, modelc1localno, modelc1timeconst, modelc1lagtime, modelc1redfactor, modelc1iloss, modelc2imperviousarea, modelc2parcid, modelc2localno, modelc2timeconst, modelc2lagtime, modelc2redfactor, modelc2iloss, modeluhmareafactor, modeluhmmethodno, modeluhmcp, modeluhmsuhslope, modeluhmlossmodelno, modeluhminitloss, modeluhmconstloss, modeluhmrunoffcoeff, modeluhmcurvenum, modeluhmamc, modeluhminitabstractdepth, modeluhmlagtimemethodno, modeluhmlagtime, modeluhmhydrauliclength, modeluhmlagcurvenum, modeluhmslope, modeluhmsuhct, modeluhmsuhl, modeluhmsuhlc, modeluhmstreamslope, modeluhmbasfactor, includeautocalno, swmm_tag, swmm_raingageid, swmm_loadtono, swmm_outletnodeid, swmm_outletcatchmentid, swmm_width, swmm_slope, swmm_impervious, swmm_snowpackid, swmm_nimperv, swmm_nperv, swmm_npervpatternid, swmm_dstorepatternid, swmm_dimperv, swmm_dperv, swmm_impervpctzero, swmm_routetono, swmm_pctrouted, swmm_curblength, swmm_infilpatternid, swmm_infiltrationmethodno, swmm_maxrate, swmm_minrate, swmm_maxinfil, swmm_decayrate, swmm_hregen, swmm_suction, swmm_conduct, swmm_initdef, swmm_runoffcn, swmm_conduct2, swmm_cregen, description, datasource, assetname, element_s, nettypeno, modeluhmhydrographtableid, frictypeno, lossdefinition, geometry, newuklanduseid, newukinitapi, newuksoildecayfactor from msm_Catchment",
           "srid" : "-1",
           "spatialReference" : {
             "wkid" : null,
@@ -6158,10 +6445,10 @@
           "oIDFields" : "muid",
           "geometryType" : "esriGeometryPolygon",
           "extent" : {
-            "xmin" : 570608.800109893084,
-            "ymin" : 6222264.71008299291,
-            "xmax" : 573422.460082992911,
-            "ymax" : 6226240.60668949783,
+            "xmin" : 715373.140075683594,
+            "ymin" : 6178881.85711669922,
+            "xmax" : 718077.709899902344,
+            "ymax" : 6183220.55810546875,
             "spatialReference" : {
               "wkid" : null,
               "xyTolerance" : 9.9999999999999995e-07,
@@ -6183,7 +6470,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "altid",
@@ -6191,7 +6479,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "active",
@@ -6199,7 +6488,17 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "enabled",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "area",
@@ -6207,7 +6506,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "persons",
@@ -6215,7 +6515,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "hydrologicalmodelno",
@@ -6223,7 +6524,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "addflowno",
@@ -6231,7 +6533,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "addflow",
@@ -6239,7 +6542,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "rdiino",
@@ -6247,7 +6551,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "rdiiarea",
@@ -6255,7 +6560,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "parrdiiid",
@@ -6263,7 +6569,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "modelaimparea",
@@ -6271,7 +6578,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelaparaid",
@@ -6279,7 +6587,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "modelalocalno",
@@ -6287,7 +6596,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modelaconctime",
@@ -6295,7 +6605,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelarfactor",
@@ -6303,7 +6614,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelailoss",
@@ -6311,7 +6623,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelacoeffno",
@@ -6319,7 +6632,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modelatacoeff",
@@ -6327,7 +6641,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelatacurveid",
@@ -6335,7 +6650,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "modelbparbid",
@@ -6343,7 +6659,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "modelblocalno",
@@ -6351,7 +6668,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modelblength",
@@ -6359,7 +6677,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbslope",
@@ -6367,7 +6686,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbaisteep",
@@ -6375,7 +6695,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbaiflat",
@@ -6383,7 +6704,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbapsmall",
@@ -6391,7 +6713,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbapmedium",
@@ -6399,7 +6722,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbaplarge",
@@ -6407,7 +6731,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbmisteep",
@@ -6415,7 +6740,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbmiflat",
@@ -6423,7 +6749,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbmpsmall",
@@ -6431,7 +6758,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbmpmedium",
@@ -6439,7 +6767,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelbmplarge",
@@ -6447,7 +6776,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelclength",
@@ -6455,7 +6785,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelcslope",
@@ -6463,7 +6794,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc1effectivearea",
@@ -6471,7 +6803,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc1parcid",
@@ -6479,7 +6812,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "modelc1localno",
@@ -6487,7 +6821,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modelc1timeconst",
@@ -6495,7 +6830,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc1lagtime",
@@ -6503,7 +6839,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc1redfactor",
@@ -6511,7 +6848,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc1iloss",
@@ -6519,7 +6857,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc2imperviousarea",
@@ -6527,7 +6866,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc2parcid",
@@ -6535,7 +6875,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "modelc2localno",
@@ -6543,7 +6884,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modelc2timeconst",
@@ -6551,7 +6893,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc2lagtime",
@@ -6559,7 +6902,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc2redfactor",
@@ -6567,7 +6911,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modelc2iloss",
@@ -6575,7 +6920,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmareafactor",
@@ -6583,7 +6929,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmmethodno",
@@ -6591,7 +6938,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modeluhmcp",
@@ -6599,7 +6947,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmsuhslope",
@@ -6607,7 +6956,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmlossmodelno",
@@ -6615,7 +6965,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modeluhminitloss",
@@ -6623,7 +6974,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmconstloss",
@@ -6631,7 +6983,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmrunoffcoeff",
@@ -6639,7 +6992,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmcurvenum",
@@ -6647,7 +7001,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmamc",
@@ -6655,7 +7010,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modeluhminitabstractdepth",
@@ -6663,7 +7019,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmlagtimemethodno",
@@ -6671,7 +7028,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modeluhmlagtime",
@@ -6679,7 +7037,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmhydrauliclength",
@@ -6687,7 +7046,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmlagcurvenum",
@@ -6695,7 +7055,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modeluhmslope",
@@ -6703,7 +7064,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmsuhct",
@@ -6711,7 +7073,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmsuhl",
@@ -6719,7 +7082,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmsuhlc",
@@ -6727,7 +7091,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmstreamslope",
@@ -6735,7 +7100,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "modeluhmbasfactor",
@@ -6743,7 +7109,17 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
+            },
+            {
+              "name" : "includeautocalno",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "swmm_tag",
@@ -6751,7 +7127,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "swmm_raingageid",
@@ -6759,7 +7136,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "swmm_loadtono",
@@ -6767,7 +7145,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "swmm_outletnodeid",
@@ -6775,7 +7154,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "swmm_outletcatchmentid",
@@ -6783,7 +7163,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "swmm_width",
@@ -6791,7 +7172,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_slope",
@@ -6799,7 +7181,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_impervious",
@@ -6807,7 +7190,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_snowpackid",
@@ -6815,7 +7199,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "swmm_nimperv",
@@ -6823,7 +7208,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_nperv",
@@ -6831,7 +7217,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_npervpatternid",
@@ -6839,7 +7226,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "swmm_dstorepatternid",
@@ -6847,7 +7235,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "swmm_dimperv",
@@ -6855,7 +7244,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_dperv",
@@ -6863,7 +7253,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_impervpctzero",
@@ -6871,7 +7262,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_routetono",
@@ -6879,7 +7271,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "swmm_pctrouted",
@@ -6887,7 +7280,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_curblength",
@@ -6895,7 +7289,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_infilpatternid",
@@ -6903,7 +7298,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "swmm_infiltrationmethodno",
@@ -6911,7 +7307,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "swmm_maxrate",
@@ -6919,7 +7316,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_minrate",
@@ -6927,7 +7325,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_maxinfil",
@@ -6935,7 +7334,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_decayrate",
@@ -6943,7 +7343,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_hregen",
@@ -6951,7 +7352,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_suction",
@@ -6959,7 +7361,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_conduct",
@@ -6967,7 +7370,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_initdef",
@@ -6975,7 +7379,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_runoffcn",
@@ -6983,7 +7388,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "swmm_conduct2",
@@ -6991,7 +7397,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "swmm_cregen",
@@ -6999,7 +7406,8 @@
               "isNullable" : true,
               "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
               "name" : "description",
@@ -7007,7 +7415,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "datasource",
@@ -7015,7 +7424,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "assetname",
@@ -7023,7 +7433,8 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
               "name" : "element_s",
@@ -7031,7 +7442,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "nettypeno",
@@ -7039,7 +7451,8 @@
               "isNullable" : true,
               "length" : 4,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "modeluhmhydrographtableid",
@@ -7047,13 +7460,32 @@
               "isNullable" : true,
               "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
+            },
+            {
+              "name" : "frictypeno",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
+            },
+            {
+              "name" : "lossdefinition",
+              "type" : "esriFieldTypeInteger",
+              "isNullable" : true,
+              "length" : 4,
+              "precision" : 0,
+              "scale" : 0,
+              "dbmsType" : 11
             },
             {
               "name" : "geometry",
               "type" : "esriFieldTypeGeometry",
               "isNullable" : true,
-              "length" : 4,
+              "length" : 8,
               "precision" : 0,
               "scale" : 0,
               "geometryDef" : {
@@ -7074,39 +7506,35 @@
                   "falseM" : -100000,
                   "mUnits" : 10000
                 }
-              }
+              },
+              "dbmsType" : 8
             },
             {
-              "name" : "enabled",
-              "type" : "esriFieldTypeInteger",
+              "name" : "newuklanduseid",
+              "type" : "esriFieldTypeString",
               "isNullable" : true,
-              "length" : 4,
+              "length" : 2147483647,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 13
             },
             {
-              "name" : "includeautocalno",
-              "type" : "esriFieldTypeInteger",
+              "name" : "newukinitapi",
+              "type" : "esriFieldTypeDouble",
               "isNullable" : true,
-              "length" : 4,
+              "length" : 8,
               "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             },
             {
-              "name" : "frictypeno",
-              "type" : "esriFieldTypeInteger",
+              "name" : "newuksoildecayfactor",
+              "type" : "esriFieldTypeDouble",
               "isNullable" : true,
-              "length" : 4,
+              "length" : 8,
               "precision" : 0,
-              "scale" : 0
-            },
-            {
-              "name" : "lossdefinition",
-              "type" : "esriFieldTypeInteger",
-              "isNullable" : true,
-              "length" : 4,
-              "precision" : 0,
-              "scale" : 0
+              "scale" : 0,
+              "dbmsType" : 4
             }
           ],
           "spatialStorageType" : 11,
@@ -7478,7 +7906,7 @@
     },
     {
       "type" : "CIMGroupLayer",
-      "name" : "MIKE+ Model",
+      "name" : "MIKE+ Database",
       "uRI" : "CIMPATH=Map/JJV_032.json",
       "sourceModifiedTime" : {
         "type" : "TimeInstant"
@@ -7487,7 +7915,7 @@
       "useSourceMetadata" : true,
       "layerElevation" : {
         "type" : "CIMLayerElevationSurface",
-        "elevationSurfaceLayerURI" : "CIMPATH=Map/581a1ae26e9a4f7bbf867358b2b0df35.json"
+        "elevationSurfaceLayerURI" : "CIMPATH=Map/3e787da6c12347d9a723c57245887908.json"
       },
       "expanded" : true,
       "layerType" : "Operational",
@@ -7561,7 +7989,7 @@
     {
       "type" : "CIMElevationSurfaceLayer",
       "name" : "Ground",
-      "uRI" : "CIMPATH=Map/581a1ae26e9a4f7bbf867358b2b0df35.json",
+      "uRI" : "CIMPATH=Map/3e787da6c12347d9a723c57245887908.json",
       "sourceModifiedTime" : {
         "type" : "TimeInstant"
       },
@@ -7586,7 +8014,7 @@
       "layerType" : "Operational",
       "showLegends" : false,
       "visibility" : true,
-      "displayCacheType" : "None",
+      "displayCacheType" : "Permanent",
       "maxDisplayCacheAge" : 5,
       "showPopups" : true,
       "serviceLayerID" : -1,

@@ -17,6 +17,11 @@ import scipy
 import datetime
 import math
 import pandas as pd
+import warnings
+import glob
+import sqlite3
+from collections import Counter
+
 
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
@@ -82,7 +87,9 @@ def import_or_install(pkg_names):
 
     return imported
 
-def readRes1D(res1d_file, MU_model = None, gdb_path = None, filter_to_extent = None, date_filter = None):
+def readRes1D(res1d_file, MU_model=None, gdb_path=None,
+              filter_to_extent=None, date_filter=None,
+              LTS_file=False, lts_rank=None):
     libs = import_or_install(["mikeio1d"])
     mikeio1d = libs["mikeio1d"]
     res1d = mikeio1d.res1d
@@ -99,6 +106,14 @@ def readRes1D(res1d_file, MU_model = None, gdb_path = None, filter_to_extent = N
         arcpy.AddMessage("Skipping all reaches and nodes outside extent %s" % filter_to_extent)
 
     arcpy.AddMessage("Initializing")
+
+    def get_lts_value(query_result):
+        values = query_result.iloc[:, 0].values
+        if lts_rank >= len(values):
+            raise IndexError(
+                f"LTS rank {lts_rank} exceeds available values ({len(values)})"
+            )
+        return values[lts_rank]
 
     nodes = {}
     reaches = {}
@@ -237,6 +252,8 @@ def readRes1D(res1d_file, MU_model = None, gdb_path = None, filter_to_extent = N
             self.nodeid = None
             self.nodeid_exists = None
 
+    catchments = {}
+
     arcpy.AddMessage("Reading MIKE Database")
     if MU_model and ".mdb" in MU_model:
         import pyodbc
@@ -319,7 +336,6 @@ def readRes1D(res1d_file, MU_model = None, gdb_path = None, filter_to_extent = N
 
         check_catchment_connections = True
 
-        catchments = {}
         if check_catchment_connections and MU_model:
             with arcpy.da.SearchCursor(os.path.join(MU_model, "msm_Catchment"), ["MUID"]) as cursor:
                 for row in cursor:
@@ -338,7 +354,8 @@ def readRes1D(res1d_file, MU_model = None, gdb_path = None, filter_to_extent = N
     arcpy.AddMessage("Reading %s" % res1d_file)
     res1d = Res1D(res1d_file)  # , time = time_filter if date_filter else None)
     # queries = []
-
+    lts_file  = True if str(res1d.result_type) == 'LTSEvents' else False
+    arcpy.AddMessage((lts_file, str(res1d.result_type)))
     extension = extension if 'extension' in locals() else ""
 
     if date_filter:
@@ -381,6 +398,7 @@ def readRes1D(res1d_file, MU_model = None, gdb_path = None, filter_to_extent = N
 
     arcpy.AddMessage("Reading Geometry from res1d")
     res1d_nodes = [node for node in res1d.data.Nodes]
+
     for reach in [r for r in res1d.reaches.values()]:
         muid = reach.name.replace("Weir:","")
 
@@ -539,94 +557,130 @@ def readRes1D(res1d_file, MU_model = None, gdb_path = None, filter_to_extent = N
         if reach.group == "Reach":
             reach_quantities = reach.quantities
 
-    timeseries = [time.timestamp() for time in df.time_index]
+    if not lts_file:
+        timeseries = [time.timestamp() for time in df.time_index]
     arcpy.AddMessage("Reading and writing Reach Results")
 
-    with arcpy.da.InsertCursor(links_output_filepath, ["SHAPE@", "MUID", "Diameter", "FromNode", "ToNode", "MaxQ", "SumQ", "NetTypeNo", "EndQ", "MinQ", "MaxV", "EnergyGr", "FrictionLo", "FillDeg", "MaxTau", "Depthdiff"]) as cursor:
+    with (arcpy.da.InsertCursor(links_output_filepath, ["SHAPE@", "MUID", "Diameter", "FromNode", "ToNode", "MaxQ", "SumQ", "NetTypeNo", "EndQ", "MinQ", "MaxV", "EnergyGr", "FrictionLo", "FillDeg", "MaxTau", "Depthdiff"]) as cursor):
         for muid in set(reaches.keys()):
             reach = reaches[muid]
             if not reach.skip:
                 if muid in res1d.reaches.keys():
-                    queries = []
-                    query_labels = []
-                    for quantity in ["Discharge", "FlowVelocity", "WaterLevel"]:
-                        if quantity in reach_quantities:
-                            if quantity == "WaterLevel":
-                                queries.append(QueryDataReach(quantity, muid, 0))
-                                query_labels.append("WaterLevel_start")
-                                queries.append(QueryDataReach(quantity, muid, res1d.reaches[muid].length))
-                                query_labels.append("WaterLevel_end")
+                    if lts_file:
+                        if "DischargeMaximum" in reach_quantities:
+                            queries = []
+                            query_labels = []
+
+                            if "DischargeMaximum" in reach_quantities:
+                                queries.append(QueryDataReach("DischargeMaximum", muid, 0))
+                                query_labels.append("DischargeMaximum")
+
+                            try:
+                                query_result = res1d.read(queries)
+                                query_result.columns = query_labels
+
+                            except Exception:
+                                arcpy.AddWarning(
+                                    f"Failed to read LTS results for reach {muid}\n\n"
+                                    f"{traceback.format_exc()}"
+                                )
+                                continue
+
+                            if "DischargeMaximum" in query_result.columns:
+                                reach.max_discharge = abs(
+                                    get_lts_value(query_result[["DischargeMaximum"]])
+                                )
+
+                            # Not available in LTS
+                            reach.max_start_water_level = None
+                            reach.max_end_water_level = None
+                            reach.min_discharge = None
+                            reach.sum_discharge = None
+                            reach.end_discharge = None
+                            reach.max_flow_velocity = None
+                    else:
+                        queries = []
+                        query_labels = []
+                        for quantity in ["Discharge", "FlowVelocity", "WaterLevel"]:
+                            if quantity in reach_quantities:
+                                if quantity == "WaterLevel":
+                                    queries.append(QueryDataReach(quantity, muid, 0))
+                                    query_labels.append("WaterLevel_start")
+                                    queries.append(QueryDataReach(quantity, muid, res1d.reaches[muid].length))
+                                    query_labels.append("WaterLevel_end")
+                                else:
+                                    queries.append(QueryDataReach(quantity, muid, 0))
+                                    query_labels.append(quantity)
+
+                        try:
+                            query_result = res1d.read(queries)
+
+                        except Exception:
+                            arcpy.AddWarning(
+                                f"Failed to read results for reach {muid}\n\n"
+                                f"{traceback.format_exc()}"
+                            )
+
+                            continue
+                        query_result.columns = query_labels
+                        # reach_discharge = query_result.iloc[:,0]
+                        if "Discharge" in reach_quantities:
+                            reach.max_discharge = np.max(abs(query_result["Discharge"]))
+                            reach.min_discharge = np.min(query_result["Discharge"])
+                            reach.sum_discharge = np.trapz(abs(query_result["Discharge"]), timeseries)
+                            reach.end_discharge = np.round((abs(query_result["Discharge"][-1])), 2)
+                        if "FlowVelocity" in reach_quantities:
+                            reach.max_flow_velocity = np.max(abs(query_result["FlowVelocity"]))
+                        if "WaterLevel" in reach_quantities:
+                            reach_start_values = query_result["WaterLevel_start"]
+                            reach_end_values = query_result["WaterLevel_end"]
+                            reach.min_start_water_level = np.min(abs(reach_start_values))
+                            reach.min_end_water_level = np.min(abs(reach_end_values))
+                            reach.max_start_water_level = np.max(abs(reach_start_values))
+                            reach.max_end_water_level = np.max(abs(reach_end_values))
+
+                        # Calculate tau
+                        try:
+                            full_discharge = reach.QFull
+                            if reach.max_discharge < full_discharge:
+                                water_level = bisect(bretting, 0, reach.diameter,
+                                                     args=(max(1e-3,reach.max_discharge), full_discharge, reach.diameter), xtol=0.002,
+                                                     maxiter=100)
+                                radius = reach.diameter / 2
+                                theta = 2 * math.acos((radius - water_level) / radius)
+                                if water_level < radius / 2:
+                                    wet_perimeter = radius * theta
+                                    wet_area = (radius ** 2 * (theta - math.sin(theta))) / 2
+                                else:
+                                    wet_perimeter = 2 * np.pi * radius - radius * theta
+                                    wet_area = np.pi * radius ** 2 - (radius ** 2 * (theta - math.sin(theta))) / 2
+                                hydraulic_radius = wet_area / wet_perimeter
+                                reach.tau = 999.7 * 9.81 * reach.slope * hydraulic_radius
                             else:
-                                queries.append(QueryDataReach(quantity, muid, 0))
-                                query_labels.append(quantity)
+                                reach.tau = 1e3
+                        except Exception as e:
+                            # arcpy.AddMessage(e)
+                            pass
 
-                    try:
-                        query_result = res1d.read(queries)
 
-                    except Exception:
-                        arcpy.AddWarning(
-                            f"Failed to read results for reach {muid}\n\n"
-                            f"{traceback.format_exc()}"
-                        )
-
-                        continue
-                    query_result.columns = query_labels
-                    # reach_discharge = query_result.iloc[:,0]
-                    if "Discharge" in reach_quantities:
-                        reach.max_discharge = np.max(abs(query_result["Discharge"]))
-                        reach.min_discharge = np.min(query_result["Discharge"])
-                        reach.sum_discharge = np.trapz(abs(query_result["Discharge"]), timeseries)
-                        reach.end_discharge = np.round((abs(query_result["Discharge"][-1])), 2)
-                    if "FlowVelocity" in reach_quantities:
-                        reach.max_flow_velocity = np.max(abs(query_result["FlowVelocity"]))
-                    if "WaterLevel" in reach_quantities:
-                        reach_start_values = query_result["WaterLevel_start"]
-                        reach_end_values = query_result["WaterLevel_end"]
-                        reach.min_start_water_level = np.min(abs(reach_start_values))
-                        reach.min_end_water_level = np.min(abs(reach_end_values))
-                        reach.max_start_water_level = np.max(abs(reach_start_values))
-                        reach.max_end_water_level = np.max(abs(reach_end_values))
-
-                    # Calculate tau
-                    try:
-                        full_discharge = reach.QFull
-                        if reach.max_discharge < full_discharge:
-                            water_level = bisect(bretting, 0, reach.diameter,
-                                                 args=(max(1e-3,reach.max_discharge), full_discharge, reach.diameter), xtol=0.002,
-                                                 maxiter=100)
-                            radius = reach.diameter / 2
-                            theta = 2 * math.acos((radius - water_level) / radius)
-                            if water_level < radius / 2:
-                                wet_perimeter = radius * theta
-                                wet_area = (radius ** 2 * (theta - math.sin(theta))) / 2
-                            else:
-                                wet_perimeter = 2 * np.pi * radius - radius * theta
-                                wet_area = np.pi * radius ** 2 - (radius ** 2 * (theta - math.sin(theta))) / 2
-                            hydraulic_radius = wet_area / wet_perimeter
-                            reach.tau = 999.7 * 9.81 * reach.slope * hydraulic_radius
-                        else:
-                            reach.tau = 1e3
-                    except Exception as e:
-                        # arcpy.AddMessage(e)
-                        pass
-
-                    # Calculate Depth Difference
-                    if reach.fromnode in df.nodes and reach.tonode in df.nodes:
-                        reach.depth_difference = (reach.max_start_water_level - df.nodes[
-                            reach.fromnode].bottom_level) - (reach.max_end_water_level - df.nodes[
-                            reach.tonode].bottom_level)
+                        # Calculate Depth Difference
+                        if reach.fromnode in df.nodes and reach.tonode in df.nodes:
+                            reach.depth_difference = (reach.max_start_water_level - df.nodes[
+                                reach.fromnode].bottom_level) - (reach.max_end_water_level - df.nodes[
+                                reach.tonode].bottom_level)
                 elif muid in res1d.structures.keys():
-                    try:
-                        queries = [QueryDataStructure("Discharge", muid)]
-                        query_result = res1d.read(queries)
-                        reach_discharge = query_result.iloc[:, 0]
-                        reach.max_discharge = np.max(abs(reach_discharge))
-                        reach.min_discharge = np.min(reach_discharge)
-                        reach.sum_discharge = np.trapz(abs(reach_discharge), timeseries)
-                        reach.end_discharge = np.round(abs(reach_discharge[-1]),4)
+                    if not lts_file:
+                        try:
+                            queries = [QueryDataStructure("Discharge", muid)]
+                            query_result = res1d.read(queries)
+                            reach_discharge = query_result.iloc[:, 0]
+                            reach.max_discharge = np.max(abs(reach_discharge))
+                            reach.min_discharge = np.min(reach_discharge)
+                            reach.sum_discharge = np.trapz(abs(reach_discharge), timeseries)
+                            reach.end_discharge = np.round(abs(reach_discharge[-1]),4)
 
-                    except Exception as e:
-                        warnings.warn("Failed to get discharge from %s" % (muid))
+                        except Exception as e:
+                            warnings.warn("Failed to get discharge from %s" % (muid))
 
                 # if True:
                 if all((reach.min_start_water_level, reach.min_end_water_level, reach.max_start_water_level, reach.max_end_water_level)):
@@ -667,7 +721,11 @@ def readRes1D(res1d_file, MU_model = None, gdb_path = None, filter_to_extent = N
                 except Exception as e:
                     arcpy.AddMessage(e)
 
-                queries = [QueryDataNode("WaterLevel", muid)]
+                if lts_file:
+                    queries = [QueryDataNode("WaterLevelMaximum", muid)]
+                else:
+                    queries = [QueryDataNode("WaterLevel", muid)]
+
                 try:
                     query_result = res1d.read(queries)
 
@@ -676,61 +734,73 @@ def readRes1D(res1d_file, MU_model = None, gdb_path = None, filter_to_extent = N
                         f"Failed to read results for node {muid}\n\n"
                         f"{traceback.format_exc()}"
                     )
-
                     continue
-                node.max_level = np.max(query_result.iloc[:,0])
-                node.end_depth = query_result.iloc[-1, 0] - node.invert_level
-                if "WaterVolumeAboveGround" in res1d_quantities:
-                    query = QueryDataNode("WaterVolumeAboveGround", muid)
-                    try:
-                        query_result = res1d.read(query)
-                        node.flood_volume = np.max(np.max(query_result.iloc[:, 0]))
-                    except Exception as e:
-                        pass
 
-                max_surcharge = None
-                surcharge = None
-                surcharge_balance = None
-                if "DischargeToSurface" in res1d_quantities:# and any(["DischargeToSurface" in str(dataitem.Quantity) for dataitem in res1d.nodes[muid].DataItems]):
-                    query = QueryDataNode("DischargeToSurface", muid)
-                    try:
-                        query_result = res1d.read(query)
-                        positive_surcharge = query_result.iloc[:, 0].copy()
-                        positive_surcharge[positive_surcharge<0] = 0
-                        surcharge = np.trapz(positive_surcharge, timeseries)
-                        surcharge_balance = np.trapz(query_result.iloc[:, 0], timeseries)
-                        max_surcharge = np.max(query_result.iloc[:, 0])
-                    except Exception as e:
-                        arcpy.AddMessage(e)
+                if lts_file:
+                    node.max_level = get_lts_value(query_result)
+                    node.end_depth = 0  # Not available in LTS
+                    surcharge = 0  # not available in LTS
+                    surcharge_balance = 0 # Not available in LTS
+                    diverted_runoff_to_surface = 0 # Not available in LTS
+                    max_surcharge = 0 # Not available in LTS
 
-                if "DivertedRunoffToSurface" in res1d_quantities:# and any(
-                    #["DivertedRunoffToSurface" in str(dataitem.Quantity) for dataitem in res1d.nodes[muid].DataItems]):
-                    query = QueryDataNode("DivertedRunoffToSurface", muid)
-                    try:
-                        query_result = res1d.read(query)
-                        diverted_runoff_to_surface = query_result.iloc[:, 0]
-                        surcharge += np.trapz(diverted_runoff_to_surface, timeseries)
-                        surcharge_balance += np.trapz(diverted_runoff_to_surface, timeseries)
-                        # if surcharge>0://
-                        #     plt.plot(timeseries,query_result.iloc[:, 0])
-                        # max_surcharge += np.trapz(query_result.iloc[:, 0], timeseries)
-                    except Exception as e:
-                        arcpy.AddMessage(e)
+                else:
+                    node.max_level = np.max(query_result.iloc[:, 0])
+                    node.end_depth = query_result.iloc[-1, 0] - node.invert_level
 
-                if muid in [reach.tonode for reach in reaches.values()] and muid in [reach.fromnode for reach in reaches.values()]:
-                    try:
-                        water_levels = [reach.max_end_water_level for reach in reaches.values() if reach.tonode == muid and reach.type == "Link" and reach.max_end_water_level]
-                        node.inlet_waterlevel = np.max(water_levels) if water_levels else 0
-                        water_levels = [reach.max_start_water_level for reach in reaches.values() if reach.fromnode == muid and reach.type == "Link"]
-                        node.outlet_waterlevel = np.max(water_levels) if water_levels else 0
-                        node.max_headloss = node.inlet_waterlevel - node.outlet_waterlevel if all([node.inlet_waterlevel, node.outlet_waterlevel]) else 0
-                        inlet_velocities = [reach.max_flow_velocity for reach in reaches.values() if reach.tonode == muid and reach.type == "Link" and reach.max_flow_velocity]
-                        node.max_inlet_velocity = np.max(inlet_velocities) if inlet_velocities else 0
+                    if "WaterVolumeAboveGround" in res1d_quantities:
+                        query = QueryDataNode("WaterVolumeAboveGround", muid)
+                        try:
+                            query_result = res1d.read(query)
+                            node.flood_volume = np.max(np.max(query_result.iloc[:, 0]))
+                        except Exception as e:
+                            pass
 
-                    except Exception as e:
-                        arcpy.AddMessage(muid)
-                        arcpy.AddMessage(traceback.format_exc())
-                        arcpy.AddMessage(e)
+                    if not lts_file:
+                        max_surcharge = None
+                        surcharge = None
+                        surcharge_balance = None
+                        if "DischargeToSurface" in res1d_quantities:# and any(["DischargeToSurface" in str(dataitem.Quantity) for dataitem in res1d.nodes[muid].DataItems]):
+                            query = QueryDataNode("DischargeToSurface", muid)
+                            try:
+                                query_result = res1d.read(query)
+                                positive_surcharge = query_result.iloc[:, 0].copy()
+                                positive_surcharge[positive_surcharge<0] = 0
+                                surcharge = np.trapz(positive_surcharge, timeseries)
+                                surcharge_balance = np.trapz(query_result.iloc[:, 0], timeseries)
+                                arcpy.AddMessage(np.sum(query_result.iloc[:, 0]))
+                                max_surcharge = np.max(query_result.iloc[:, 0])
+                            except Exception as e:
+                                arcpy.AddMessage(e)
+
+                        if "DivertedRunoffToSurface" in res1d_quantities:# and any(
+                            #["DivertedRunoffToSurface" in str(dataitem.Quantity) for dataitem in res1d.nodes[muid].DataItems]):
+                            query = QueryDataNode("DivertedRunoffToSurface", muid)
+                            try:
+                                query_result = res1d.read(query)
+                                diverted_runoff_to_surface = query_result.iloc[:, 0]
+                                surcharge += np.trapz(diverted_runoff_to_surface, timeseries)
+                                surcharge_balance += np.trapz(diverted_runoff_to_surface, timeseries)
+                                # if surcharge>0:
+                                #     plt.plot(timeseries,query_result.iloc[:, 0])
+                                max_surcharge += np.trapz(query_result.iloc[:, 0], timeseries)
+                            except Exception as e:
+                                arcpy.AddMessage(e)
+
+                        if muid in [reach.tonode for reach in reaches.values()] and muid in [reach.fromnode for reach in reaches.values()]:
+                            try:
+                                water_levels = [reach.max_end_water_level for reach in reaches.values() if reach.tonode == muid and reach.type == "Link" and reach.max_end_water_level]
+                                node.inlet_waterlevel = np.max(water_levels) if water_levels else 0
+                                water_levels = [reach.max_start_water_level for reach in reaches.values() if reach.fromnode == muid and reach.type == "Link"]
+                                node.outlet_waterlevel = np.max(water_levels) if water_levels else 0
+                                node.max_headloss = node.inlet_waterlevel - node.outlet_waterlevel if all([node.inlet_waterlevel, node.outlet_waterlevel]) else 0
+                                inlet_velocities = [reach.max_flow_velocity for reach in reaches.values() if reach.tonode == muid and reach.type == "Link" and reach.max_flow_velocity]
+                                node.max_inlet_velocity = np.max(inlet_velocities) if inlet_velocities else 0
+
+                            except Exception as e:
+                                arcpy.AddMessage(muid)
+                                arcpy.AddMessage(traceback.format_exc())
+                                arcpy.AddMessage(e)
 
                 cursor.insertRow([arcpy.Point(query_node.xcoord, query_node.ycoord), muid, node.diameter or 0,
                                   node.invert_level, node.max_level, node.flood_depth, node.flood_volume or 0,
@@ -780,7 +850,7 @@ class Toolbox(object):
 
         # List of tool classes associated with this toolbox
         if arcgis_pro:
-            self.tools = [DisplayMIKE1DResults, ReadMIKE1DResults, PlotRes1D, PlotRes1DLTS]
+            self.tools = [DisplayMIKE1DResults, ReadMIKE1DResults, PlotRes1D, PlotRes1DCrossSection]
         else:
             self.tools = [DisplayFloodReturnPeriodFun, DisplayWeirStatistics, DisplayFlowStatistics, DisplayQFullQMax, DisplayWeirReturnPeriod, DisplayMIKE1DResults, DisplayExtent]
 class DisplayFloodReturnPeriodFun(object):
@@ -2713,7 +2783,27 @@ class ReadMIKE1DResults(object):
 
         date_filter.category = "Filter results"
 
-        parameters = [res1d_filepath, mike_database, display_type, display_results, read_only_extent, date_filter, has_autoset]
+        rank_long_term_statistics = arcpy.Parameter(
+                displayName="Rank of event to show for Long-Term Statistics",
+                name="rank_long_term_statistics",
+                datatype="GPLong",
+                parameterType="Optional",
+                direction="Input",
+                category="Long Term Statistics"
+            )
+        rank_long_term_statistics.filter.type = "Range"
+        rank_long_term_statistics.filter.list = [1, 2147483647]
+
+        extent = arcpy.Parameter(
+                displayName="Extent for reading results",
+                name="extent",
+                datatype="GPExtent",
+                parameterType="Optional",
+                direction="Input",
+                category="Filter Results"
+            )
+
+        parameters = [res1d_filepath, mike_database, display_type, display_results, read_only_extent, date_filter, has_autoset, rank_long_term_statistics, extent]
 
         return parameters
 
@@ -2779,14 +2869,23 @@ class ReadMIKE1DResults(object):
         display_results = parameters[3].Value
         read_only_extent = parameters[4].Value
         date_filter = parameters[5].Value
+        rank_long_term_statistics = parameters[7].Value
+        extent = parameters[8].Value
+
 
         if read_only_extent:
             aprx = arcpy.mp.ArcGISProject("CURRENT")
             extent = aprx.activeView.camera.getExtent()
+            extent_frame = [extent.lowerLeft.X-50, extent.lowerLeft.Y-50, extent.upperRight.X+50, extent.upperRight.Y+50]
+        elif extent and extent.lowerLeft.X != 0:
+            extent_frame = [extent.lowerLeft.X-0, extent.lowerLeft.Y-0, extent.upperRight.X+0, extent.upperRight.Y+0]
+        else:
+            extent_frame = None
 
+        arcpy.AddMessage("BOB")
         for res1d_filepath in res1d_filepaths:
-            nodes_featureclass, reaches_featureclass, catchments = readRes1D(res1d_filepath, mike_database, gdb_path = arcpy.env.scratchGDB, filter_to_extent = [extent.lowerLeft.X-50, extent.lowerLeft.Y-50, extent.upperRight.X+50, extent.upperRight.Y+50] if read_only_extent else None, date_filter = None)
-            arcpy.AddMessage(date_filter is None)
+            arcpy.AddMessage((res1d_filepath, mike_database, arcpy.env.scratchGDB, extent_frame if extent_frame else None, None, rank_long_term_statistics-1 if rank_long_term_statistics else None))
+            nodes_featureclass, reaches_featureclass, catchments = readRes1D(res1d_filepath, mike_database, gdb_path = arcpy.env.scratchGDB, filter_to_extent = extent_frame if extent_frame else None, date_filter = None, lts_rank = rank_long_term_statistics-1 if rank_long_term_statistics else None, LTS_file = True)
             nodes_featureclass = arcpy.Describe(nodes_featureclass).catalogPath
             reaches_featureclass = arcpy.Describe(reaches_featureclass).catalogPath
 
@@ -2925,7 +3024,6 @@ class ReadMIKE1DResults(object):
                             layer.showLabels = False
 
                         if "Surcharge Balance".lower() in display_type.lower():
-                            arcpy.AddMessage(nodes_featureclass)
                             layer = addLayer(
                                 os.path.dirname(os.path.realpath(__file__)) + "\Data\MIKE1D_results_Surcharge_balance.lyr",
                                 nodes_featureclass.replace(".shp", ""), group=empty_group_layer,
@@ -2978,9 +3076,66 @@ class ReadMIKE1DResults(object):
                 message = "The following catchments are not connected:\n\n" + \
                           "\n".join(catchment.muid for catchment in unconnected)
                 arcpy.AddWarning(message)
+            else:
+                arcpy.AddMessage("Passed Catchment Check")
 
         return
 
+def _read_prf_fallback(prf_file, selected_ids, quantity_type):
+    """Read a PRF result using mousereader when the normal query is empty."""
+
+    try:
+        libs = import_or_install(["mousereader"])
+        mousereader = libs["mikeio1d"]
+        MouseResult = mousereader.MouseResult
+    except ImportError as exc:
+        raise ImportError(
+            "The 'mousereader' library is required to read PRF files."
+        ) from exc
+
+    import warnings
+
+    datatype_mapping = {
+        "discharge": "Link_Q",
+        "flowvelocity": "Link_V",
+        "waterlevel": "Node_WL",
+    }
+
+    datatype = datatype_mapping.get(quantity_type.lower())
+
+    if datatype is None:
+        warnings.warn(
+            f"PRF fallback does not support quantity type "
+            f"'{quantity_type}' in '{prf_file}'. Skipping.",
+            RuntimeWarning,
+        )
+        return []
+
+    if isinstance(selected_ids, str):
+        selected_ids = [selected_ids]
+
+    results = []
+
+    for muid in selected_ids:
+        try:
+            mouse_result = MouseResult(
+                prf_file,
+                muid,
+                datatype=datatype,
+            )
+            dataframe = mouse_result.dataframe
+
+            if dataframe is not None and not dataframe.empty:
+                results.append((muid, dataframe))
+
+        except (KeyError, ValueError, LookupError) as exc:
+            warnings.warn(
+                f"Could not read {datatype} for '{muid}' from "
+                f"'{prf_file}': {exc}",
+                RuntimeWarning,
+            )
+
+    return results
 
 class PlotRes1D(object):
     def __init__(self):
@@ -3023,7 +3178,7 @@ class PlotRes1D(object):
             multiValue=True,
             parameterType="optional",
             direction="Input")
-        result_files.filter.list = ["res1d", "dfs0"]
+        result_files.filter.list = ["res1d", "dfs0", "prf"]
 
         stop_updating = arcpy.Parameter(
             displayName="Stop Updating Parameters",
@@ -3090,7 +3245,7 @@ class PlotRes1D(object):
         )
 
         node_quantity_type.filter.type = "ValueList"
-        node_quantity_type.filter.list = ["WaterLevel", "WaterVolume", "WaterFlowRateAboveGround", "WaterVolumeAboveGround"]
+        node_quantity_type.filter.list = ["WaterLevel", "WaterVolume", "WaterFlowRateAboveGround", "WaterVolumeAboveGround", "WaterSpillDischarge", "LTS:WaterLevelMaximum", "2D:DischargeToSurface", "2D:DivertedRunoffToSurface"]
         node_quantity_type.value = "WaterLevel"
         node_quantity_type.category = "Additional Settings"
 
@@ -3103,7 +3258,7 @@ class PlotRes1D(object):
         )
 
         link_quantity_type.filter.type = "ValueList"
-        link_quantity_type.filter.list = ["Discharge", "FlowVelocity"]
+        link_quantity_type.filter.list = ["Discharge", "FlowVelocity", "LTS:DischargeMaximum", "2D:RightLatLinkOutflow", "2D:LeftLatLinkOutflow"]
         link_quantity_type.value = "Discharge"
         link_quantity_type.category = "Additional Settings"
 
@@ -3231,8 +3386,7 @@ class PlotRes1D(object):
 
         # Only enable hourly aggregation for dfs0 input
         aggregate_hourly.enabled = dfs0_selected
-
-        # User enters a space to trigger automatic result-file selection
+        # User enters a s to trigger automatic result-file selection
         if (
                 result_files.ValueAsText
                 and result_files.ValueAsText.split(";")[0].lower() == "s"
@@ -3240,12 +3394,10 @@ class PlotRes1D(object):
             layer_folder = get_first_layer_folder(
                 [manhole_layer, pipe_layers, catchment_layer]
             )
-
             if layer_folder:
                 res1d_files = find_res1d_files(layer_folder)
                 if res1d_files:
                     selected_files = select_res1d_files(res1d_files)
-
                     if selected_files:
                         result_files.Value = selected_files
         return
@@ -3254,725 +3406,1439 @@ class PlotRes1D(object):
 
         return
 
+
     def execute(self, parameters, messages):
+        import collections
+        import datetime
+        import gc
+        import os
+
+        import matplotlib
+        matplotlib.use("TkAgg")
+        import matplotlib.dates as dates
+        import matplotlib.pyplot as plt
+        import numpy as np
+        import pandas as pd
+        from matplotlib.ticker import FuncFormatter, MaxNLocator
+
         # ------------------------------------------------------------------
         # Parameters
         # ------------------------------------------------------------------
         manhole_layer = parameters[0].ValueAsText
-        pipe_layers = parameters[1].Values
+        pipe_layers = parameters[1].Values or []
         catchment_layer = parameters[2].ValueAsText
-        result_files = [f.replace("'", "") for f in parameters[3].ValueAsText.split(";")] if parameters[
-            3].ValueAsText else None
-        # dfs0_file           = parameters[3].ValueAsText
+        result_files = [f.replace("'", "")
+                        for f in (parameters[3].ValueAsText or "").split(";") if f]
         date_filter = parameters[5].ValueAsText
         step_every = parameters[6].Value
-        font_size = parameters[7].Value
+        font_size = float(parameters[7].Value)
         display_accumulated = parameters[8].Value
-        node_quantity_type = parameters[9].ValueAsText
-        link_quantity_type = parameters[10].ValueAsText
+        node_quantity_type = parameters[9].ValueAsText.split(":", 1)[-1]
+        link_quantity_type = parameters[10].ValueAsText.split(":", 1)[-1]
         aggregate_hourly = parameters[11].Value
-        catchment_quantity_types = parameters[12].valueAsText.split(";")
+        catchment_quantity_types = (parameters[12].ValueAsText or "").split(";")
+
+        node_q = node_quantity_type.lower()
+        link_q = link_quantity_type.lower()
+        step = step_every if step_every and step_every > 1 else None
+        link_scale = 1e3 if link_q == "discharge" else 1.0      # m3/s -> L/s
 
         # ------------------------------------------------------------------
-        # Imports (consolidated)
+        # Libraries
         # ------------------------------------------------------------------
-        import matplotlib
-        matplotlib.use("TkAgg")
-        import matplotlib.pyplot as plt
-        import matplotlib.dates as dates
-        import pandas as pd
-        import tkinter as tk
-        from tkinter.simpledialog import askstring
-
-        libs = import_or_install(["mikeio1d"])
-        mikeio1d = libs["mikeio1d"]
-        res1d = mikeio1d.res1d
+        res1d = import_or_install(["mikeio1d"])["mikeio1d"].res1d
         Res1D = res1d.Res1D
         QueryDataNode = res1d.QueryDataNode
         QueryDataReach = res1d.QueryDataReach
-        QueryDataStructure = res1d.QueryDataStructure
         QueryDataCatchment = res1d.QueryDataCatchment
 
-        # mikeio only needed if a .dfs0 file is provided
-        mikeio = None
-        if result_files and any(".dfs0" in f for f in result_files):
-            mikeio = import_or_install(["mikeio"])["mikeio"]
-
         # ------------------------------------------------------------------
-        # Helper functions (hoisted out of loops)
+        # Small helpers
         # ------------------------------------------------------------------
-        def convertDate(date_str):
-            date_str = date_str.strip()
-            print(date_str)
-            # Special case: only year
-            if date_str.isdigit() and len(date_str) == 4:
-                return datetime.datetime(int(date_str), 1, 1)
-            formats = [
-                "%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y",
-                "%d-%m-%y", "%d/%m/%y", "%d.%m.%y",
-                "%d-%m", "%d/%m", "%d.%m",  # assume current year
-                "%Y-%m-%d",
-            ]
-            for fmt in formats:
+        def parse_date(text):
+            text = text.strip()
+            if text.isdigit() and len(text) == 4:                # only a year
+                return datetime.datetime(int(text), 1, 1)
+            for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%d.%m.%Y",
+                        "%d-%m-%y", "%d/%m/%y", "%d.%m.%y",
+                        "%d-%m", "%d/%m", "%d.%m",               # current year
+                        "%Y-%m-%d"):
                 try:
-                    parsed = datetime.datetime.strptime(date_str, fmt)
-                    if parsed.year == 1900:
-                        parsed = parsed.replace(year=datetime.now().year)
-                    return parsed
+                    parsed = datetime.datetime.strptime(text, fmt)
                 except ValueError:
                     continue
-            raise ValueError(f"Failed to interpret date: {date_str}")
+                if parsed.year == 1900:                          # format had no year
+                    parsed = parsed.replace(year=datetime.datetime.now().year)
+                return parsed
+            raise ValueError("Failed to interpret date: {}".format(text))
 
-        def insert_gaps(series, gap_threshold: float):
-            """
-            From a pandas Series with a DatetimeIndex, return x and y arrays where
-            NaNs are inserted after large time gaps.
-            """
-            idx = series.index
-            values = series.values
-            idx_seconds = idx.view(np.int64) / 1e9
-            diffs = np.diff(idx_seconds)
-            gap_locs = np.where(diffs > gap_threshold)[0]
-            x_out, y_out = [], []
-            for i in range(len(series)):
-                x_out.append(idx[i])
-                y_out.append(values[i])
-                if i in gap_locs:
-                    x_out.append(np.datetime64('NaT'))
-                    y_out.append(np.nan)
-            return np.array(x_out), np.array(y_out)
+        def read_muids(layer):
+            if not layer:
+                return []
+            with arcpy.da.SearchCursor(layer, ["MUID"]) as cursor:
+                return [row[0] for row in cursor]
 
-        def y_formatter(x, pos):
-            # Max 3 significant digits, no scientific notation, no trailing zeros
-            s = f"{x:.3f}".rstrip('0').rstrip('.')
-            if s == '-0':
-                s = '0'
-            return s
+        def insert_gaps(series, gap_threshold):
+            """x/y arrays with a NaT/NaN inserted after every gap > gap_threshold seconds."""
+            x = series.index.to_numpy()
+            y = series.to_numpy(dtype=float)
+            if not isinstance(series.index, pd.DatetimeIndex):   # e.g. LTS rank axis
+                return x, y
+            gaps = np.flatnonzero(np.diff(x) > np.timedelta64(int(gap_threshold), "s")) + 1
+            return np.insert(x, gaps, np.datetime64("NaT")), np.insert(y, gaps, np.nan)
+
+        def y_formatter(value, pos):
+            text = "{:.3f}".format(value).rstrip("0").rstrip(".")
+            return "0" if text == "-0" else text
+
+        def build_file_tags(paths):
+            """
+            Short, unique tag per result file: the (tidied) basename, with parent
+            folders prepended only for files whose names would otherwise collide.
+            """
+            def strip(name):
+                return name.replace(" - Result Files", "")
+
+            def tidy(name):
+                return (strip(name).replace("Base", "").replace(".res1d", "")
+                        .replace("Default_Network_HD", "")) or name
+
+            parts = [os.path.normpath(p).split(os.sep) for p in paths]
+            depth = [1] * len(paths)
+            while True:
+                tags = ["/".join([strip(f) for f in p[len(p) - d:-1]] + [tidy(p[-1])])
+                        for p, d in zip(parts, depth)]
+                clashing = [i for i, t in enumerate(tags)
+                            if tags.count(t) > 1 and depth[i] < len(parts[i])]
+                if not clashing:
+                    return dict(zip(paths, tags))
+                for i in clashing:
+                    depth[i] += 1
 
         # ------------------------------------------------------------------
         # Time filter
         # ------------------------------------------------------------------
+        time_filter = None
         if date_filter:
-            time_filter = convertDate(date_filter.split(" - ")[0]), convertDate(date_filter.split(" - ")[1])
-            arcpy.AddMessage(
-                f"Filtering to Start: {time_filter[0].strftime('%Y-%m-%d %H:%M:%S')}, "
-                f"End: {time_filter[1].strftime('%Y-%m-%d %H:%M:%S')}")
-        else:
-            time_filter = None
+            time_filter = tuple(parse_date(s) for s in date_filter.split(" - "))
+            arcpy.AddMessage("Filtering to Start: {:%Y-%m-%d %H:%M:%S}, End: {:%Y-%m-%d %H:%M:%S}"
+                             .format(*time_filter))
 
         # ------------------------------------------------------------------
-        # Collect selected MUIDs
+        # Selected MUIDs
         # ------------------------------------------------------------------
-        manholes_selected = []
-        if manhole_layer:
-            manholes_selected = [row[0] for row in arcpy.da.SearchCursor(manhole_layer, ["MUID"])]
+        manholes_selected = read_muids(manhole_layer)
+        catchments_selected = read_muids(catchment_layer)
 
         pipes_selected = []
-        if pipe_layers:
-            seen = set()  # avoid duplicates
-            for pipe_layer in pipe_layers:
-                if not pipe_layer:
-                    continue
-                fields = set([f.name.lower() for f in arcpy.ListFields(pipe_layer)])
-                is_weir = "crestlevel" in fields
-                is_orifice = "maxgatelevel" in fields
-                with arcpy.da.SearchCursor(pipe_layer, ["MUID"]) as cursor:
-                    for row in cursor:
-                        muid = row[0]
-                        if is_weir:
-                            muid = "Weir:{}".format(muid)
-                        elif is_orifice:
-                            muid = "Orifice:{}".format(muid)
-                        if muid not in seen:
-                            seen.add(muid)
-                            pipes_selected.append(muid)
-
-        catchments_selected = []
-        if catchment_layer:
-            catchments_selected = [row[0] for row in arcpy.da.SearchCursor(catchment_layer, ["MUID"])]
+        for layer in filter(None, pipe_layers):
+            fields = {f.name.lower() for f in arcpy.ListFields(layer)}
+            prefix = ("Weir:" if "crestlevel" in fields
+                      else "Orifice:" if "maxgatelevel" in fields
+                      else "")
+            pipes_selected += [prefix + muid for muid in read_muids(layer)]
+        pipes_selected = list(dict.fromkeys(pipes_selected))      # dedupe, keep order
 
         # ------------------------------------------------------------------
-        # Figure setup
+        # Result files: time series files get a tag, .dfs0 is a rainfall overlay
+        # ------------------------------------------------------------------
+        ext_of = {f: os.path.splitext(f)[1].lower() for f in result_files}
+        series_files = [f for f in result_files if ext_of[f] != ".dfs0"]
+        dfs0_files = [f for f in result_files if ext_of[f] == ".dfs0"]
+        file_tags = build_file_tags(series_files) if len(series_files) > 1 else {}
+
+        def make_label(col, path):
+            parts = col.split(":")
+            name = parts[0] if len(parts) == 1 else parts[2] if len(parts) > 3 else parts[1]
+            return "{} ({})".format(name, file_tags[path]) if path in file_tags else name
+
+        # ------------------------------------------------------------------
+        # Figure: one subplot per selected kind, manholes -> pipes -> catchments
         # ------------------------------------------------------------------
         plt.close("all")
-        plt.rcParams.update({'font.size': float(font_size)})
-        plt.rcParams['font.family'] = 'Verdana'
-        plt.rcParams['svg.fonttype'] = 'none'
-        arcpy.AddMessage(font_size)
+        plt.rcParams.update({"font.size": font_size,
+                             "font.family": "Verdana",
+                             "svg.fonttype": "none"})
+
+        kinds = [kind for kind, selected in (("manholes", manholes_selected),
+                                             ("pipes", pipes_selected),
+                                             ("catchments", catchments_selected)) if selected]
+        row_of = {kind: i for i, kind in enumerate(kinds)}
+        n_rows = max(len(kinds), 1)
+        width_in = 15.7 / 2.54
+        fig, axs = plt.subplots(n_rows, 1, figsize=(width_in, width_in * n_rows),
+                                dpi=300, sharex=True, squeeze=False)
+        axs = axs[:, 0]
+
+        ylabels = {
+            "manholes": {"watervolume": "Volumen [m³]",
+                         "dischargetosurface": "Vandføring [m³/s]"
+                         }.get(node_q, "Stuvningsniveau [m]"),
+            "pipes": {"discharge": "Vandføring [L/s]",
+                      "flowvelocity": "Vandhastighed [m/s]"}.get(link_q, ""),
+            "catchments": "Afstrømning [L/s]" if "TotalRunOff" in catchment_quantity_types else "",
+        }
+        for kind, row in row_of.items():
+            axs[row].set_ylabel(ylabels[kind])
+
+        catchment_ax_nr = None
+        if "catchments" in row_of and "NetRainfall" in catchment_quantity_types:
+            catchment_ax_nr = axs[row_of["catchments"]].twinx()
+            catchment_ax_nr.set_ylabel("Nettonedbør [mm/h]")
+
+        cmap = plt.get_cmap("tab10" if arcgis_pro else "Set1")
+        linestyles = ["-", "--", ":", (0, (5, 2, 1, 2)), (0, (8, 2)),
+                      (0, (3, 1, 1, 1)), (0, (5, 1, 1, 1, 1, 1)), (0, (2, 2))]
+
+        def add_line(kind, x, y, label, linestyle, colors, ax=None):
+            """Plot one series and make it interactive. `colors` counts lines per kind."""
+            ax = axs[row_of[kind]] if ax is None else ax
+            color = cmap(colors[kind] % cmap.N)
+            colors[kind] += 1
+            line, = ax.plot(x, y, label=label, color=color, linestyle=linestyle, linewidth=0.8)
+            InteractivePlotTools.attach_line_data(line, x=x, y=y, label=label)
+            return line
 
         # ------------------------------------------------------------------
-        # Decide subplot layout: manholes (top) -> pipes -> catchments (bottom)
+        # Queries
         # ------------------------------------------------------------------
-        row_of = {}
-        next_row = 0
-        if manholes_selected:
-            row_of["manholes"] = next_row;
-            next_row += 1
-        if pipes_selected:
-            row_of["pipes"] = next_row;
-            next_row += 1
-        if catchments_selected:
-            row_of["catchments"] = next_row;
-            next_row += 1
-        subplots_count = max(next_row, 1)
+        node_queries = {m: QueryDataNode(node_quantity_type, m, 0) for m in manholes_selected}
 
-        fig_width_cm = 15.7
-        fig_width_in = fig_width_cm / 2.54
-        aspect_ratio = subplots_count
-        fig_height_in = fig_width_in * aspect_ratio
-        fig, axs = plt.subplots(subplots_count, 1,
-                                figsize=(fig_width_in, fig_height_in),
-                                dpi=300, sharex=True)
-        if subplots_count == 1:
-            axs = [axs]
-        fig = axs[0].figure
-
-        cmap = plt.get_cmap('tab10' if arcgis_pro else "Set1")
-        linestyles = ['-', '--', '-.', ':',
-                      (0, (1, 1)), (0, (5, 5)),
-                      (0, (3, 5, 1, 5)), (0, (3, 1, 1, 1))]
-
-        # ------------------------------------------------------------------
-        # Axis labels (set once, not per file)
-        # ------------------------------------------------------------------
-        # ------------------------------------------------------------------
-        # Axis labels
-        # ------------------------------------------------------------------
-        if "manholes" in row_of:
-            if node_quantity_type.lower() == "watervolume":
-                axs[row_of["manholes"]].set_ylabel(u"Volumen [m³]")
-            else:
-                axs[row_of["manholes"]].set_ylabel(u"Stuvningsniveau [m]")
-
-        if "pipes" in row_of:
-            if link_quantity_type.lower() == "discharge":
-                axs[row_of["pipes"]].set_ylabel(u"Vandføring [L/s]")
-            elif link_quantity_type.lower() == "flowvelocity":
-                axs[row_of["pipes"]].set_ylabel(u"Vandhastighed [m/s]")
-
-        if "catchments" in row_of:
-            catchment_ax = axs[row_of["catchments"]]
-
-            if "TotalRunOff" in catchment_quantity_types:
-                catchment_ax.set_ylabel(u"Afstrømning [L/s]")
-
-            if "NetRainfall" in catchment_quantity_types:
-                catchment_ax_nr = catchment_ax.twinx()
-                catchment_ax_nr.set_ylabel(u"Nettonedbør [mm/h]")
-
-        # ------------------------------------------------------------------
-        # Build queries
-        # ------------------------------------------------------------------
-        manhole_queries = {muid: QueryDataNode(node_quantity_type, muid, 0) for muid in manholes_selected}
-        pipe_queries = {muid: QueryDataReach(link_quantity_type, muid, 0) for muid in pipes_selected}
-        network_queries = {**manhole_queries, **pipe_queries}
-        catchment_queries_TR = {}
-
-        catchment_queries_NR = {}
-        if "NetRainfall" in catchment_quantity_types:
-            catchment_queries_NR = {muid + "_NR": QueryDataCatchment("NetRainfall", muid, 0) for muid in catchments_selected}
-        if "TotalRunOff" in catchment_quantity_types:
-            catchment_queries_TR = {muid + "_TR": QueryDataCatchment("TotalRunOff", muid, 0) for muid in
-                                    catchments_selected}
-        if catchment_quantity_types[0] not in ["NetRainfall", "TotalRunOff"]:
-            runoff_queries = {muid + "": QueryDataCatchment(catchment_quantity_types[0], muid, 0) for muid in
-                                    catchments_selected}
+        if "outflow" in link_q and series_files:
+            probe = Res1D(series_files[0])
+            pipe_queries = {"{}_st{}".format(m, int(float(c))):
+                            QueryDataReach(link_quantity_type, m, float(c))
+                            for m in pipes_selected for c in probe.reaches[m].chainages[:]}
+            del probe
+            gc.collect()
         else:
-            runoff_queries = {**catchment_queries_TR, **catchment_queries_NR}
+            pipe_queries = {m: QueryDataReach(link_quantity_type, m, 0) for m in pipes_selected}
 
-        arcpy.SetProgressor("default", "Reading res1d")
-        plotted_lines = []
+        network_queries = {**node_queries, **pipe_queries}
 
-        # ------------------------------------------------------------------
-        # Helper: robust read that falls back to per-query reads on failure
-        # ------------------------------------------------------------------
-        def _safe_read(res_obj, query_dict):
+        if catchment_quantity_types[0] in ("TotalRunOff", "NetRainfall"):
+            runoff_queries = {"{}_{}".format(m, short): QueryDataCatchment(q, m, 0)
+                              for q, short in (("TotalRunOff", "TR"), ("NetRainfall", "NR"))
+                              if q in catchment_quantity_types
+                              for m in catchments_selected}
+        else:
+            runoff_queries = {m: QueryDataCatchment(catchment_quantity_types[0], m, 0)
+                              for m in catchments_selected}
+
+        def read_res1d(path, queries, **open_kwargs):
+            """Open, read and release a res1d file; falls back to one read per query."""
+            res = Res1D(path, time=time_filter, step_every=step,
+                        derived_quantities=[], **open_kwargs)
             try:
-                return res_obj.read([query_dict[k] for k in query_dict])
-            except Exception as e:
-                arcpy.AddWarning(e)
-                dfs = []
-                for k in query_dict:
-                    try:
-                        dfs.append(res_obj.read(query_dict[k]))
-                    except Exception:
-                        pass
-                return pd.concat(dfs, axis=1) if dfs else pd.DataFrame()
-
-        def _make_label(col, result_file, multi_file):
-            parts = col.split(":")
-            name = parts[2] if len(parts) > 3 else parts[1]
-            if multi_file:
-                tag = (os.path.basename(result_file)
-                       .replace("Base", "")
-                       .replace(".res1d", "")
-                       .replace("Default_Network_HD", ""))
-                return "%s (%s)" % (name, tag)
-            return name
+                try:
+                    return res.read(list(queries.values()))
+                except Exception as exc:
+                    arcpy.AddWarning(str(exc))
+                    frames = []
+                    for query in queries.values():
+                        try:
+                            frames.append(res.read(query))
+                        except Exception:
+                            pass
+                    return pd.concat(frames, axis=1) if frames else pd.DataFrame()
+            finally:
+                del res
+                gc.collect()
 
         # ------------------------------------------------------------------
         # Read result files & plot
         # ------------------------------------------------------------------
-        for result_file_i, result_file in enumerate(result_files):
-            linestyle = linestyles[result_file_i % len(linestyles)]
-            multi_file = len(result_files) > 1
+        arcpy.SetProgressor("default", "Reading result files")
 
-            if ".res1d" in result_file:
+        for file_i, path in enumerate(series_files):
+            linestyle = linestyles[file_i % len(linestyles)]
+            colors = collections.Counter()
+            ext = ext_of[path]
 
-                # --------------------------------------------------------------
-                # Probe file
-                # --------------------------------------------------------------
-                res_probe = res1d.Res1D(
-                    result_file,
-                    nodes=["none"],
-                    reaches=["none"],
-                    step_every=100000000,
-                    quantities=[],
-                    derived_quantities=[]
-                )
-
-                is_runoff = "NetRainfall" in res_probe.quantities
-
-                # IMPORTANT: release the probe before opening the file again
-                del res_probe
-                import gc
+            # ---------------------------------------------------------- .res1d
+            if ext == ".res1d":
+                probe = Res1D(path, nodes=["none"], reaches=["none"],
+                              step_every=100000000, derived_quantities=[])
+                arcpy.AddMessage("RES1D quantities available: {}".format(probe.quantities))
+                is_runoff = "NetRainfall" in probe.quantities
+                del probe                       # release before opening the file again
                 gc.collect()
 
-                # --------------------------------------------------------------
-                # RUNOFF
-                # --------------------------------------------------------------
                 if is_runoff:
                     if not catchments_selected:
                         continue
-
-                    res = Res1D(
-                        result_file,
-                        catchments=catchments_selected,
-                        time=time_filter,
-                        step_every=step_every if step_every > 1 else None,
-                        derived_quantities=[]
-                    )
-
-                    result_df = _safe_read(res, runoff_queries)
-
-                    # We no longer need the Res1D object
-                    del res
-                    gc.collect()
-
+                    result_df = read_res1d(path, runoff_queries, catchments=catchments_selected)
                     if result_df.empty:
                         continue
 
-                    # ... rest of your runoff code ...
-
-                # --------------------------------------------------------------
-                # NETWORK
-                # --------------------------------------------------------------
-                else:
-                    if not network_queries:
-                        continue
-
-                    res_net = Res1D(
-                        result_file,
-                        nodes=manholes_selected,
-                        reaches=pipes_selected,
-                        time=time_filter,
-                        step_every=step_every if step_every > 1 else None,
-                        quantities=[node_quantity_type, link_quantity_type],
-                        derived_quantities=[]
-                    )
-
-                    result_df = _safe_read(res_net, network_queries)
-
-                    # We no longer need the Res1D object
-                    del res_net
-                    gc.collect()
-
-                    if result_df.empty:
-                        continue
-
-                    col_i_WL = 0
-                    col_i_D = 0
-                    arcpy.SetProgressor("step", "Processing network queries...",
+                    row = row_of["catchments"]
+                    arcpy.SetProgressor("step", "Processing catchment queries...",
                                         0, len(result_df.columns), 1)
+                    col_i_C = 0
+
                     for i, col in enumerate(result_df.columns):
-                        arcpy.SetProgressorLabel(f"Plotting result {i}/{len(result_df.columns)}")
+                        arcpy.SetProgressorLabel(f"Plotting catchment {i}/{len(result_df.columns)}")
                         arcpy.SetProgressorPosition(i)
-                        label = _make_label(col, result_file, multi_file)
+
+                        label = make_label(col, path)
                         x, y = insert_gaps(result_df[col], gap_threshold=30 * 60)
+
                         qtype = col.split(":")[0].lower()
+                        arcpy.AddMessage(qtype)
+                        # if qtype == "totalrunoff":
+                        #     y_plot = y
+                        #     ax_plot = catchment_ax
+                        # elif qtype == "netrainfall":
+                        #     y_plot = y
+                        #     ax_plot = catchment_ax_nr
+                        # else:
+                        #     y_plot = y
+                        #     ax_plot = catchment_ax
 
-                        # Manhole (water level)
-                        if manholes_selected and node_quantity_type.lower() in qtype:
-                            row = row_of["manholes"]
-                            line, = axs[row].plot(x, y, label=label,
-                                                  color=cmap(col_i_WL % 10),
-                                                  linestyle=linestyle, linewidth=0.8, picker=5)
-                            line.my_label = label
-                            line.my_column = col
-                            line.my_result_file = os.path.basename(result_file)
-                            line.my_data = result_df[col].copy()
-                            plotted_lines.append(line)
-                            col_i_WL += 1
+                        add_line("catchments", x, y, label, linestyle, colors)
 
-                        # Pipe (discharge or velocity)
-                        if pipes_selected and link_quantity_type.lower() in qtype:
-                            row = row_of["pipes"]
-                            if display_accumulated and link_quantity_type.lower() == "discharge":
-                                mask = (~pd.isna(x)) & (~pd.isna(y))
-                                volume = np.trapezoid(
-                                    y[mask],
-                                    (pd.to_datetime(x[mask]) - pd.to_datetime(x[mask])[0]).total_seconds()
-                                )
-                                label += " (%1.1f m³)" % volume
-                            y_plot = y * 1e3 if link_quantity_type.lower() == "discharge" else y
-                            line, = axs[row].plot(x, y_plot, label=label,
-                                                  color=cmap(col_i_D % 10),
-                                                  linestyle=linestyle, linewidth=0.8, picker=5)
-                            line.my_label = label
-                            line.my_column = col
-                            line.my_result_file = os.path.basename(result_file)
-                            line.my_data = result_df[col].copy()
-                            plotted_lines.append(line)
-                            col_i_D += 1
+                        col_i_C += 1
+                    continue
 
-            # ------------------------------------------------------------------
-            # DFS0 (rainfall overlay on every subplot)
-            # ------------------------------------------------------------------
-            elif ".dfs0" in result_file:
+                if not network_queries:
+                    continue
+                    
+                result_df = read_res1d(
+                    path, network_queries,
+                    nodes=manholes_selected,
+                    reaches=pipes_selected,
+                    quantities=([node_quantity_type] if manholes_selected else [])
+                               + ([link_quantity_type] if pipes_selected else []))
+                arcpy.AddMessage(result_df.to_string())
+                if result_df.empty:
+                    continue
+
+                n_cols = len(result_df.columns)
+                arcpy.SetProgressor("step", "Processing network queries...", 0, n_cols, 1)
+                for i, col in enumerate(result_df.columns):
+                    arcpy.SetProgressorLabel("Plotting result {}/{}".format(i + 1, n_cols))
+                    arcpy.SetProgressorPosition(i)
+
+                    label = make_label(col, path)
+
+                    x, y = insert_gaps(result_df[col], gap_threshold=30 * 60)
+                    qtype = col.split(":")[0].lower()
+
+                    if manholes_selected and node_q in qtype:
+                        x_node = x + 1 if node_q == "waterlevelmaximum" else x   # LTS rank starts at 1
+                        add_line("manholes", x_node, y, label, linestyle, colors)
+
+                    if pipes_selected and link_q in qtype:
+                        pipe_label = label
+                        if display_accumulated and link_q == "discharge":
+                            ok = pd.notna(x) & pd.notna(y)
+                            seconds = (x[ok] - x[ok][0]) / np.timedelta64(1, "s")
+                            pipe_label += " (%1.1f m³)" % np.trapezoid(y[ok], seconds)
+                        arcpy.AddMessage((type(y),y))
+                        add_line("pipes", x, y * link_scale, pipe_label, linestyle, colors)
+
+            # ------------------------------------------------------------ .prf
+            elif ext == ".prf":
+                try:
+                    MouseResult = import_or_install(["mousereader"])["mousereader"].MouseResult
+                except ImportError as exc:
+                    raise ImportError("The 'mousereader' library is required to read PRF files.") from exc
+
+                if manholes_selected and node_q == "waterlevel":
+                    kind, ids, datatype = "manholes", manholes_selected, "Node_WL"
+                elif pipes_selected and link_q in ("discharge", "flowvelocity"):
+                    kind, ids = "pipes", pipes_selected
+                    datatype = {"discharge": "Link_Q", "flowvelocity": "Link_V"}[link_q]
+                else:
+                    arcpy.AddWarning("PRF does not support the requested quantity in '{}'. "
+                                     "Skipping.".format(path))
+                    continue
+
+                mouse_results = MouseResult(path, ids, datatype=datatype)
+                scale = 1e3 if datatype == "Link_Q" else 1.0
+                for muid in ids:
+                    y = pd.DataFrame(mouse_results.query(muid),
+                                     index=mouse_results.dataframe.index).iloc[:, 0]
+                    if y.empty:
+                        continue
+                    add_line(kind, y.index.to_numpy(), y.to_numpy() * scale,
+                             make_label(muid, path), linestyle, colors)
+
+            else:
+                arcpy.AddWarning("Unsupported result file type, skipping: {}".format(path))
+
+        # ------------------------------------------------------------------
+        # Rainfall overlay (.dfs0) on every subplot - after the series so the
+        # x-limits are final
+        # ------------------------------------------------------------------
+        if dfs0_files:
+            mikeio = import_or_install(["mikeio"])["mikeio"]
+            for path in dfs0_files:
+                rain = mikeio.read(path).to_dataframe()
+                if aggregate_hourly:
+                    rain = rain.resample("h").sum() / 1e3 * 60
                 for ax in axs:
                     xlim = ax.get_xlim()
-                    dfs0 = mikeio.read(result_file).to_dataframe()
-                    if aggregate_hourly:
-                        dfs0 = dfs0.resample("h").sum() / 1e3 * 60
-                    ax2 = ax.twinx()
-                    ax2.step(dfs0.index, dfs0.values, 'k', linewidth=0.5, label=u"Nedbør")
-                    if aggregate_hourly:
-                        ax2.set_ylabel(u"Nedbør [mm]")
-                    else:
-                        ax2.set_ylabel(r"Regnintensitet [µm/s]")
+                    ax_rain = ax.twinx()
+                    ax_rain.step(rain.index, rain.values, "k", linewidth=0.5, alpha=0.3, label="Nedbør")
+                    ax_rain.set_ylabel("Nedbør [mm]" if aggregate_hourly
+                                       else "Regnintensitet [µm/s]")
                     ax.set_xlim(xlim)
-
-        arcpy.SetProgressor("default", "Showing Plot")
 
         # ------------------------------------------------------------------
         # Axis formatting + legends
         # ------------------------------------------------------------------
-        total_queries = len(network_queries) + len(runoff_queries)
-        for subplot_i in range(subplots_count):
-            leg = axs[subplot_i].legend()
-            if total_queries > 6:
-                leg.set_visible(False)
-            locator = dates.AutoDateLocator(interval_multiples=True)
-            axs[subplot_i].xaxis.set_major_locator(locator)
-            axs[subplot_i].yaxis.set_major_formatter(FuncFormatter(y_formatter))
-            axs[subplot_i].yaxis.set_major_locator(MaxNLocator(nbins=6))
-            for label in axs[subplot_i].get_xticklabels():
-                label.set_rotation(45)
-                label.set_horizontalalignment('right')
-            axs[subplot_i].grid(which='major', linestyle='--', alpha=0.7)
+        arcpy.SetProgressor("default", "Showing plot")
 
-        plt.tight_layout()
+        many_series = len(network_queries) + len(runoff_queries) > 6
+        for ax in axs:
+            ax.legend().set_visible(not many_series)
+            ax.xaxis.set_major_locator(dates.AutoDateLocator(interval_multiples=True))
+            ax.yaxis.set_major_formatter(FuncFormatter(y_formatter))
+            ax.yaxis.set_major_locator(MaxNLocator(nbins=6))
+            ax.grid(which="major", linestyle="--", alpha=0.7)
+
+        fig.tight_layout()
         fig.autofmt_xdate()
 
         # ------------------------------------------------------------------
-        # Interactive plot functionality
+        # Interactivity (legends must exist before install)
         # ------------------------------------------------------------------
-        selected_line = [None]
-        active_ax = [None]
-
-        # Collect all legends and make their texts pickable
-        legends = []
-        for ax in axs:
-            legend = ax.get_legend()
-            if legend is not None:
-                legends.append(legend)
-                for text in legend.get_texts():
-                    text.set_picker(True)
-
-        annot = axs[0].annotate("", xy=(0, 0), xytext=(10, 10), textcoords="offset points",
-                                bbox=dict(boxstyle="round", fc="white"),
-                                arrowprops=dict(arrowstyle="->"))
-        annot.set_visible(False)
-
-        vertical_lines = []
-
-        def update_vertical_line(x):
-            """Move/create a vertical dashed black line at x across all subplots."""
-            global vertical_lines
-
-            # Remove existing vertical lines
-            for line in vertical_lines:
-                line.remove()
-
-            vertical_lines = []
-
-            # Add a line to every subplot
-            for ax in fig.axes:
-                line = ax.axvline(
-                    x=x,
-                    color="black",
-                    linestyle="--",
-                    linewidth=0.8,
-                )
-                vertical_lines.append(line)
-
-            fig.canvas.draw_idle()
-
-        def add_horizontal_line():
-            """Add a horizontal dashed black line to the active subplot."""
-            ax = active_ax[0]
-
-            if ax is None:
-                arcpy.AddWarning("Move the mouse over a plot before pressing d.")
-                return
-
-            root = tk.Tk()
-            root.withdraw()
-
-            value = askstring(
-                "Add horizontal line",
-                "Y-value:",
-            )
-
-            if value is None:
-                root.destroy()
-                return
-
-            try:
-                value = float(value)
-            except ValueError:
-                root.destroy()
-                arcpy.AddWarning("Please enter a numeric value.")
-                return
-
-            # Ask whether to annotate the line
-            annotation = askstring(
-                "Annotate horizontal line",
-                "Annotation (leave blank for none):",
-            )
-
-            root.destroy()
-
-            # Add the line
-            ax.axhline(
-                y=value,
-                color="black",
-                linestyle="--",
-                linewidth=0.8,
-                alpha=0.5,
-            )
-
-            # Add annotation if provided
-            if annotation:
-                x_min, x_max = ax.get_xlim()
-                x = x_min + (x_max - x_min) / 3
-
-                ax.text(
-                    x,
-                    value,
-                    annotation,
-                    ha="left",
-                    va="bottom",
-                    fontsize=font_size,
-                    color="black",
-                )
-
-            fig.canvas.draw_idle()
-            arcpy.AddMessage("Added horizontal line at y = %g." % value)
-
-        def on_mouse_move(event):
-            """Remember which subplot the mouse is currently over."""
-            if event.inaxes is not None:
-                active_ax[0] = event.inaxes
-
-        def clear_highlight():
-            """Remove line highlighting and annotation."""
-            selected_line[0] = None
-            annot.set_visible(False)
-            for line in plotted_lines:
-                line.set_alpha(1.0)
-                line.set_linewidth(0.8)
-            fig.canvas.draw_idle()
-
-        def copy_active_plot():
-            """Copy data belonging to the currently highlighted line."""
-            line = selected_line[0]
-            if line is None:
-                arcpy.AddWarning("Highlight a plot line before pressing c.")
-                return
-            if not hasattr(line, "my_data"):
-                arcpy.AddWarning("The highlighted plot has no data attached.")
-                return
-            series = line.my_data.copy()
-            column_name = line.my_label
-            if isinstance(series.index, pd.DatetimeIndex):
-                series.index = series.index.floor("s")
-            df_clipboard = series.to_frame(name=column_name)
-            try:
-                df_clipboard.to_clipboard(excel=True, index=True)
-                arcpy.AddMessage("Copied plot '%s' to clipboard." % column_name)
-            except Exception as e:
-                arcpy.AddWarning("Could not copy data to clipboard: %s" % e)
-
-        def on_pick(event):
-            # Clicked a legend label
-            if isinstance(event.artist, matplotlib.text.Text):
-                text = event.artist
-                root = tk.Tk();
-                root.withdraw()
-                new_label = askstring("Rename legend label", "New label:",
-                                      initialvalue=text.get_text())
-                root.destroy()
-                if new_label:
-                    text.set_text(new_label)
-                    fig.canvas.draw_idle()
-                return
-
-            # Clicked a plotted line
-            picked = event.artist
-            if not hasattr(picked, "my_label"):
-                return
-            selected_line[0] = picked
-            
-            if len(event.ind) > 0:
-                point_i = event.ind[0]
-                x = picked.get_xdata()[point_i]
-                y = picked.get_ydata()[point_i]
-
-                # Update annotation on the clicked plot
-                annot.xy = (x, y)
-                annot.set_text(f"{picked.my_label}\ny = {y:.2f}")
-                annot.set_visible(True)
-
-                # -------------------------------------------------
-                # VERTICAL LINE ACROSS ALL SUBPLOTS
-                # -------------------------------------------------
-
-                # Remove previous vertical reference lines
-                for ax in fig.axes:
-                    for existing_line in ax.lines:
-                        if getattr(existing_line, "_is_vertical_reference", False):
-                            existing_line.remove()
-
-                # Add new vertical line to every subplot
-                for ax in fig.axes:
-                    vline = ax.axvline(
-                        x=x,
-                        color="black",
-                        linestyle="--",
-                        linewidth=0.8,
-                        zorder=0,
-                        alpha = 0.5,
-                    )
-
-                    # Mark it so we can find/remove it next time
-                    vline._is_vertical_reference = True
-
-            for line in plotted_lines:
-                line.set_alpha(0.15)
-                line.set_linewidth(0.8)
-            picked.set_alpha(1.0)
-            picked.set_linewidth(2.5)
-            fig.canvas.draw_idle()
-
-        def keypress(event):
-            key = event.key if event.key else ""
-
-            # T = Change figure size
-            if key.lower() == "t":
-                root = tk.Tk();
-                root.withdraw()
-                current_w = fig.get_figwidth() * 2.54
-                current_h = fig.get_figheight() * 2.54
-                size = askstring("Change figure size", "Enter width x height (cm):",
-                                 initialvalue=f"{current_w:.1f} x {current_h:.1f}")
-                root.destroy()
-                if size:
-                    try:
-                        w_cm, h_cm = map(float, size.split("x"))
-                        fig.set_size_inches(w_cm / 2.54, h_cm / 2.54, forward=True)
-                        fig.canvas.draw_idle()
-                    except ValueError:
-                        arcpy.AddWarning("Format should be width x height in cm, e.g. 15.7 x 10")
-
-            # E = Toggle ALL legends
-            elif key == "e":
-                new_visible = not legends[0].get_visible()
-
-                for legend in legends:
-                    legend.set_visible(new_visible)
-
-                    if new_visible:
-                        # Remove max values when showing the legend normally
-                        for text in legend.get_texts():
-                            label = text.get_text()
-                            if " (" in label:
-                                text.set_text(label.rsplit(" (", 1)[0])
-
-                fig.canvas.draw_idle()
-                arcpy.AddMessage(
-                    "Legends %s." % ("shown" if new_visible else "hidden")
-                )
-
-            elif key == "E":
-                ax = axs[subplot_i]
-    
-                legend = ax.get_legend()
-    
-                if legend:
-    
-                    for text, line in zip(legend.get_texts(), ax.get_lines()):
-    
-                        y = line.get_ydata()
-    
-                        if len(y):
-                            max_value = max(y)
-    
-                            text.set_text("%s (%.2f)" % (text.get_text(), max_value))
-    
-                    legend.set_visible(True)
-    
-                    fig.canvas.draw_idle()
-
-            # D = Add horizontal dashed line
-            elif key.lower() == "d":
-                add_horizontal_line()
-
-            # ESC = Clear highlighted line
-            elif key.lower() == "escape":
-                clear_highlight()
-
-            # C = Copy active plot data
-            elif key.lower() == "c":
-                copy_active_plot()
-
-        # ------------------------------------------------------------------
-        # Events
-        # ------------------------------------------------------------------
-        fig.canvas.mpl_connect("motion_notify_event", on_mouse_move)
-        fig.canvas.mpl_connect("key_press_event", keypress)
-        fig.canvas.mpl_connect("pick_event", on_pick)
-
-        # ------------------------------------------------------------------
-        # Shortcut information
-        # ------------------------------------------------------------------
-        arcpy.AddMessage("")
-        arcpy.AddMessage("=" * 60)
-        arcpy.AddMessage("INTERACTIVE PLOT SHORTCUTS")
-        arcpy.AddMessage("=" * 60)
-        arcpy.AddMessage("Click line  - Highlight line / show value")
-        arcpy.AddMessage("ESC         - Clear highlighted line")
-        arcpy.AddMessage("E           - Show/hide ALL legends")
-        arcpy.AddMessage("E           - Show/hide ALL legends and Display Max Value")
-        arcpy.AddMessage("C           - Copy data from active plot")
-        arcpy.AddMessage("T           - Change figure size")
-        arcpy.AddMessage("D           - Insert Horizontal Line")
-        arcpy.AddMessage("Click label - Rename legend label")
-        arcpy.AddMessage("=" * 60)
-        arcpy.AddMessage("")
+        InteractivePlotTools(
+            fig,
+            log=arcpy.AddMessage,
+            relayout=fig.tight_layout,
+            # decimal=",",      # uncomment if your Excel expects comma decimals
+        ).install()
 
         plt.show()
 
+# ======================================================================
+# Interactive plot extension (self-contained, no new dependencies)
+# ======================================================================
+
+class InteractivePlotTools(object):
+    """
+    Adds interactive behaviour to an existing Matplotlib figure.
+
+    Usage (after all plots and legends have been created):
+
+        InteractivePlotTools.attach_line_data(line, x=..., y=..., label=...)
+        InteractivePlotTools(fig, log=arcpy.AddMessage).install()
+
+    Only lines that have data attached with attach_line_data() are
+    interactive. All other artists are left untouched.
+    """
+
+    SHORTCUTS = [
+        ("Click plotted line", "Highlight line and display selected point value"),
+        ("ESC", "Clear selection and restore all lines"),
+        ("E", "Toggle all legends"),
+        ("Shift + E", "Display maximum Y-value in legend"),
+        ("C", "Copy selected series data to clipboard"),
+        ("T", "Change figure dimensions"),
+        ("D", "Insert horizontal reference line"),
+        ("Click legend text", "Rename legend entry"),
+    ]
+
+    # --------------------------------------------------
+    # Construction / registration
+    # --------------------------------------------------
+
+    def __init__(
+            self,
+            fig,
+            log=None,
+            relayout=None,
+            decimal=".",
+            pick_radius=6,
+            dim_factor=0.25
+    ):
+        """
+        fig         : Matplotlib figure to extend
+        log         : callable(str) used for messages (e.g. arcpy.AddMessage)
+        relayout    : optional callable run after a resize (e.g. fig.tight_layout)
+        decimal     : decimal separator used when copying to the clipboard.
+                      Use "," if your Excel uses a comma as decimal separator.
+        pick_radius : pick tolerance in points
+        dim_factor  : alpha multiplier for non-selected lines
+        """
+        self.fig = fig
+        self._log = log or print
+        self._relayout = relayout
+        self.decimal = decimal
+        self.pick_radius = pick_radius
+        self.dim_factor = dim_factor
+
+        self.lines = []              # interactive Line2D objects
+        self.axes = []               # axes that contain interactive lines
+        self._orig = {}              # line -> original appearance
+        self._names = {}             # line -> displayed series name
+        self._legend_texts = {}      # legend Text -> line
+        self._max_in_legend = False
+
+        self.active_ax = None
+        self.selected_line = None
+        self.selected_index = None
+
+        self._annotation = None
+        self._vlines = []
+        self._hlines = []
+        self._toast = None
+        self._toast_timer = None
+        self._pick_state = (None, float("inf"))
+        self._cids = []
+
+        # Keep a strong reference: Matplotlib only holds weak references
+        # to bound-method callbacks.
+        fig._interactive_plot_tools = self
+
+    @staticmethod
+    def attach_line_data(
+            line,
+            x,
+            y=None,
+            label=None,
+            y_for_max=None,
+            pick_radius=6
+    ):
+        """
+        Attach the original data and series label to a plotted line and make
+        it pickable.
+
+        y=None means "read the live data from the line" (used for animated
+        lines whose ydata changes). y_for_max optionally supplies the data
+        used for the 'maximum' legend entry (e.g. all time steps).
+        """
+        if label is None:
+            label = line.get_label()
+
+        line.interactive_data = {
+            "x": x,
+            "y": y,
+            "label": label,
+            "y_for_max": y_for_max
+        }
+        line.set_picker(float(pick_radius))
+        return line
+
+    def install(self):
+        self._register_lines()
+        self._register_legends()
+        self._free_default_keys()
+
+        canvas = self.fig.canvas
+        self._cids = [
+            canvas.mpl_connect("pick_event", self._on_pick),
+            canvas.mpl_connect("key_press_event", self._on_key),
+            canvas.mpl_connect("motion_notify_event", self._on_motion),
+        ]
+
+        self._print_shortcuts()
+        return self
+
+    def disconnect(self):
+        for cid in self._cids:
+            self.fig.canvas.mpl_disconnect(cid)
+        self._cids = []
+
+    def _register_lines(self):
+        for ax in self.fig.axes:
+            for line in ax.get_lines():
+                data = getattr(line, "interactive_data", None)
+
+                if not data:
+                    continue
+
+                self.lines.append(line)
+
+                if ax not in self.axes:
+                    self.axes.append(ax)
+
+                self._orig[line] = {
+                    "lw": line.get_linewidth(),
+                    "alpha": line.get_alpha(),
+                    "z": line.get_zorder()
+                }
+                self._names[line] = data.get("label") or line.get_label()
+
+    def _register_legends(self):
+        """Map every legend Text to its plotted line and make it clickable."""
+        by_label = {}
+        for line in self.lines:
+            by_label[line.get_label()] = line
+            by_label[self._names[line]] = line
+
+        for ax in self.fig.axes:
+            legend = ax.get_legend()
+
+            if legend is None:
+                continue
+
+            texts = legend.get_texts()
+            handles, _ = ax.get_legend_handles_labels()
+
+            for i, text in enumerate(texts):
+                line = None
+
+                if len(handles) == len(texts) and handles[i] in self._orig:
+                    line = handles[i]
+                else:
+                    line = by_label.get(text.get_text())
+
+                if line is None:
+                    continue
+
+                text.set_picker(True)
+                self._legend_texts[text] = line
+
+    @staticmethod
+    def _free_default_keys():
+        """
+        'c' is bound to 'back' in Matplotlib's default keymap. Remove it so
+        that pressing C only copies data.
+        """
+        try:
+            import matplotlib as mpl
+
+            keys = list(mpl.rcParams["keymap.back"])
+
+            if "c" in keys:
+                keys.remove("c")
+                mpl.rcParams["keymap.back"] = keys
+        except Exception:
+            pass
+
+    def _print_shortcuts(self):
+        self._say("Interactive plot shortcuts:")
+
+        for key, action in self.SHORTCUTS:
+            self._say("  {:<18} {}".format(key, action))
+
+        self._say(
+            "  (Caps Lock swaps E and Shift + E)"
+        )
+
+    # --------------------------------------------------
+    # Helpers: messages, dialogs, clipboard
+    # --------------------------------------------------
+
+    def _say(self, message):
+        try:
+            self._log(message)
+        except Exception:
+            pass
+
+    def _notify(self, message, error=False):
+        """Log a message and show a short-lived note on the figure."""
+        self._say(("WARNING: " if error else "") + message)
+
+        try:
+            self._clear_toast(redraw=False)
+
+            self._toast = self.fig.text(
+                0.01,
+                0.005,
+                message,
+                fontsize=7,
+                color="firebrick" if error else "0.2",
+                va="bottom",
+                ha="left",
+                bbox=dict(
+                    boxstyle="round,pad=0.25",
+                    fc="lightyellow",
+                    ec="0.6",
+                    alpha=0.95
+                ),
+                zorder=100
+            )
+
+            timer = self.fig.canvas.new_timer(interval=3500)
+            timer.single_shot = True
+            timer.add_callback(self._clear_toast)
+            timer.start()
+            self._toast_timer = timer
+
+            self.fig.canvas.draw_idle()
+        except Exception:
+            pass
+
+    def _clear_toast(self, redraw=True):
+        if self._toast_timer is not None:
+            try:
+                self._toast_timer.stop()
+            except Exception:
+                pass
+            self._toast_timer = None
+
+        if self._toast is not None:
+            try:
+                self._toast.remove()
+            except Exception:
+                pass
+            self._toast = None
+
+            if redraw:
+                self.fig.canvas.draw_idle()
+
+    def _canvas_kind(self):
+        module = type(self.fig.canvas).__module__.lower()
+
+        if "qt" in module:
+            return "qt"
+
+        if "tk" in module:
+            return "tk"
+
+        return "other"
+
+    def _tk_root(self):
+        """Return (root, owns_root) for Tk dialogs / clipboard."""
+        import tkinter as tk
+
+        if self._canvas_kind() == "tk":
+            window = getattr(self.fig.canvas.manager, "window", None)
+
+            if window is not None:
+                return window, False
+
+        root = tk.Tk()
+        root.withdraw()
+
+        try:
+            root.attributes("-topmost", True)
+        except Exception:
+            pass
+
+        return root, True
+
+    def _ask_string(self, title, prompt, initial=""):
+        """Modal text input. Returns the string, or None if cancelled."""
+        kind = self._canvas_kind()
+
+        try:
+            if kind == "qt":
+                from matplotlib.backends.qt_compat import QtWidgets
+
+                text, ok = QtWidgets.QInputDialog.getText(
+                    self.fig.canvas,
+                    title,
+                    prompt,
+                    text=initial
+                )
+
+                return text if ok else None
+
+            from tkinter import simpledialog
+
+            root, owns = self._tk_root()
+
+            try:
+                return simpledialog.askstring(
+                    title,
+                    prompt,
+                    initialvalue=initial,
+                    parent=root
+                )
+            finally:
+                if owns:
+                    root.destroy()
+
+        except Exception as exc:
+            self._notify(
+                "Could not open input dialog: {}".format(exc),
+                error=True
+            )
+            return None
+
+    def _ask_float(self, title, prompt, initial=""):
+        """Ask for a number; re-prompts on invalid input, None on cancel."""
+        message = prompt
+
+        while True:
+            answer = self._ask_string(title, message, initial)
+
+            if answer is None:
+                return None
+
+            text = answer.strip().replace(",", ".")
+
+            try:
+                value = float(text)
+
+                if not math.isfinite(value):
+                    raise ValueError
+
+                return value
+            except ValueError:
+                initial = answer
+                message = "'{}' is not a valid number.\n{}".format(
+                    answer.strip(),
+                    prompt
+                )
+
+    def _copy_to_clipboard(self, text):
+        kind = self._canvas_kind()
+
+        if kind == "qt":
+            from matplotlib.backends.qt_compat import QtWidgets
+
+            QtWidgets.QApplication.clipboard().setText(text)
+            return
+
+        root, owns = self._tk_root()
+
+        try:
+            root.clipboard_clear()
+            root.clipboard_append(text)
+            root.update()
+        finally:
+            if owns:
+                root.destroy()
+
+    # --------------------------------------------------
+    # Helpers: data access and formatting
+    # --------------------------------------------------
+
+    def _line_series(self, line):
+        """Return (x, y) arrays for a line (live y if none was attached)."""
+        data = line.interactive_data
+
+        x = data["x"]
+        y = data["y"]
+
+        if x is None:
+            x = line.get_xdata(orig=True)
+
+        if y is None:
+            y = line.get_ydata(orig=True)
+
+        return np.asarray(x), np.asarray(y, dtype=float)
+
+    def _line_max(self, line):
+        data = line.interactive_data
+
+        source = data.get("y_for_max")
+
+        if source is None:
+            source = self._line_series(line)[1]
+
+        try:
+            array = np.asarray(source, dtype=float)
+
+            if array.size == 0 or not np.isfinite(array).any():
+                return None
+
+            return float(np.nanmax(array))
+        except Exception:
+            return None
+
+    def _fmt_num(self, value, compact=False, decimal="."):
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return ""
+
+        if not math.isfinite(value):
+            return ""
+
+        text = "{:.2f}".format(value) if compact else repr(value)
+
+        if decimal != ".":
+            text = text.replace(".", decimal)
+
+        return text
+
+    @staticmethod
+    def _as_datetime64(x):
+        if x.dtype.kind == "M":
+            return x
+
+        if (
+                x.dtype.kind == "O"
+                and x.size
+                and isinstance(x.flat[0], datetime.datetime)
+        ):
+            try:
+                return np.array(
+                    [
+                        np.datetime64(v.replace(tzinfo=None), "us")
+                        for v in x
+                    ],
+                    dtype="datetime64[us]"
+                )
+            except Exception:
+                return None
+
+        return None
+
+    def _format_x(self, x, compact=False, decimal="."):
+        """Format X-values; timestamps are rounded to whole seconds."""
+        x = np.asarray(x)
+        times = self._as_datetime64(x)
+
+        if times is not None:
+            rounded = (
+                    times.astype("datetime64[ms]")
+                    + np.timedelta64(500, "ms")
+            ).astype("datetime64[s]")
+
+            strings = np.datetime_as_string(rounded, unit="s")
+
+            return [
+                "" if s == "NaT" else str(s).replace("T", " ")
+                for s in strings
+            ]
+
+        try:
+            return [
+                self._fmt_num(v, compact, decimal)
+                for v in x.astype(float)
+            ]
+        except (TypeError, ValueError):
+            return [str(v) for v in x]
+
+    @staticmethod
+    def _clean_cell(text):
+        return re.sub(r"[\t\r\n]+", " ", str(text)).strip()
+
+    def _toolbar_active(self):
+        toolbar = getattr(self.fig.canvas, "toolbar", None)
+
+        if toolbar is None:
+            return False
+
+        return str(getattr(toolbar, "mode", "")) != ""
+
+    # --------------------------------------------------
+    # Event handlers
+    # --------------------------------------------------
+
+    def _on_motion(self, event):
+        if event.inaxes is not None and event.inaxes in self.axes:
+            self.active_ax = event.inaxes
+
+    def _on_pick(self, event):
+        try:
+            mouse = event.mouseevent
+
+            if mouse.button != 1 or self._toolbar_active():
+                return
+
+            artist = event.artist
+
+            if artist in self._legend_texts:
+                self.rename_legend_entry(artist)
+
+            elif artist in self._orig:
+                self._pick_line(artist, mouse)
+
+        except Exception as exc:
+            self._notify("Selection failed: {}".format(exc), error=True)
+
+    def _on_key(self, event):
+        key = event.key
+
+        if not key:
+            return
+
+        try:
+            if key == "escape":
+                self.clear_selection()
+
+            elif key == "E":
+                self.toggle_legend_max()
+
+            elif key == "e":
+                self.toggle_legends()
+
+            elif key.lower() == "c":
+                self.copy_selected()
+
+            elif key.lower() == "t":
+                self.change_figure_size()
+
+            elif key.lower() == "d":
+                self.add_horizontal_line(event)
+
+        except Exception as exc:
+            self._notify(
+                "Action '{}' failed: {}".format(key, exc),
+                error=True
+            )
+
+    # --------------------------------------------------
+    # 1 + 2. Selection, highlight, annotation, vertical line
+    # --------------------------------------------------
+
+    def _nearest_point(self, line, mouse):
+        xy = np.ma.filled(line.get_xydata(), np.nan)
+
+        if xy is None or len(xy) == 0:
+            return None, float("inf")
+
+        points = line.get_transform().transform(
+            np.asarray(xy, dtype=float)
+        )
+
+        distance = np.hypot(
+            points[:, 0] - mouse.x,
+            points[:, 1] - mouse.y
+        )
+
+        if not np.isfinite(distance).any():
+            return None, float("inf")
+
+        index = int(np.nanargmin(distance))
+
+        return index, float(distance[index])
+
+    def _pick_line(self, line, mouse):
+        index, distance = self._nearest_point(line, mouse)
+
+        if index is None:
+            return
+
+        # One click can pick several overlapping lines. Keep the closest.
+        last_mouse, last_distance = self._pick_state
+
+        if last_mouse is mouse and distance >= last_distance:
+            return
+
+        self._pick_state = (mouse, distance)
+        self.select(line, index)
+
+    def select(self, line, index):
+        self.selected_line = line
+        self.selected_index = index
+
+        self._apply_highlight()
+        self._update_annotation()
+        self._update_vlines()
+
+        self.fig.canvas.draw_idle()
+
+    def clear_selection(self):
+        self.selected_line = None
+        self.selected_index = None
+        self._pick_state = (None, float("inf"))
+
+        self._apply_highlight()
+        self._remove_annotation()
+        self._remove_vlines()
+
+        self.fig.canvas.draw_idle()
+
+    def refresh(self):
+        """
+        Re-position the annotation after live line data changed
+        (e.g. animation frame). Does not trigger a redraw.
+        """
+        line = self.selected_line
+
+        if line is None or line.interactive_data["y"] is not None:
+            return
+
+        self._update_annotation()
+
+    def _apply_highlight(self):
+        for line in self.lines:
+            original = self._orig[line]
+            base_alpha = 1.0 if original["alpha"] is None else original["alpha"]
+
+            if self.selected_line is None:
+                line.set_linewidth(original["lw"])
+                line.set_alpha(original["alpha"])
+                line.set_zorder(original["z"])
+
+            elif line is self.selected_line:
+                line.set_linewidth(original["lw"] * 2.0 + 0.5)
+                line.set_alpha(1.0)
+                line.set_zorder(original["z"] + 5)
+
+            else:
+                line.set_linewidth(original["lw"])
+                line.set_alpha(base_alpha * self.dim_factor)
+                line.set_zorder(original["z"])
+
+    def _selected_point(self):
+        """Return (x_numeric, x_original, y) for the selected point."""
+        line = self.selected_line
+        index = self.selected_index
+
+        if line is None or index is None:
+            return None
+
+        xy = np.ma.filled(line.get_xydata(), np.nan)
+        x, y = self._line_series(line)
+
+        if index >= len(xy) or index >= len(y) or index >= len(x):
+            return None
+
+        if not np.isfinite(y[index]) or not np.isfinite(xy[index, 0]):
+            return None
+
+        return float(xy[index, 0]), x[index], float(y[index])
+
+    def _remove_annotation(self):
+        if self._annotation is not None:
+            try:
+                self._annotation.remove()
+            except (ValueError, NotImplementedError, AttributeError):
+                pass
+
+            self._annotation = None
+
+    def _update_annotation(self):
+        self._remove_annotation()
+
+        point = self._selected_point()
+
+        if point is None:
+            return
+
+        line = self.selected_line
+        ax = line.axes
+        x_numeric, x_original, y_value = point
+
+        x_text = self._format_x(
+            np.asarray([x_original]),
+            compact=True
+        )[0]
+
+        text = "{}\n{}: {}\n{}: {}".format(
+            self._names[line],
+            ax.get_xlabel() or "x",
+            x_text,
+            ax.get_ylabel() or "y",
+            self._fmt_num(y_value, compact=True)
+        )
+
+        # Place the box on the side with the most room
+        try:
+            fraction = ax.transAxes.inverted().transform(
+                ax.transData.transform((x_numeric, y_value))
+            )
+        except Exception:
+            fraction = (0.0, 0.0)
+
+        right = fraction[0] > 0.6
+        top = fraction[1] > 0.8
+
+        self._annotation = ax.annotate(
+            text,
+            xy=(x_numeric, y_value),
+            xytext=(-12 if right else 12, -14 if top else 14),
+            textcoords="offset points",
+            ha="right" if right else "left",
+            va="top" if top else "bottom",
+            fontsize=7,
+            bbox=dict(
+                boxstyle="round,pad=0.3",
+                fc="white",
+                ec="0.4",
+                alpha=0.9
+            ),
+            arrowprops=dict(
+                arrowstyle="-",
+                color="0.4",
+                linewidth=0.8
+            ),
+            annotation_clip=False,
+            zorder=10
+        )
+
+    def _remove_vlines(self):
+        for vline in self._vlines:
+            try:
+                vline.remove()
+            except (ValueError, NotImplementedError, AttributeError):
+                pass
+
+        self._vlines = []
+
+    def _update_vlines(self):
+        self._remove_vlines()
+
+        point = self._selected_point()
+
+        if point is None:
+            return
+
+        for ax in self.axes:
+            self._vlines.append(
+                ax.axvline(
+                    point[0],
+                    color="0.35",
+                    linestyle="--",
+                    linewidth=0.8,
+                    alpha=0.6,
+                    zorder=1
+                )
+            )
+
+    # --------------------------------------------------
+    # 3. Legends
+    # --------------------------------------------------
+
+    def _legends(self):
+        legends = []
+
+        for ax in self.fig.axes:
+            legend = ax.get_legend()
+
+            if legend is not None:
+                legends.append(legend)
+
+        legends.extend(self.fig.legends)
+
+        return legends
+
+    def _legend_label(self, line):
+        name = self._names[line]
+
+        if self._max_in_legend:
+            maximum = self._line_max(line)
+
+            if maximum is not None:
+                return "{} (max: {})".format(
+                    name,
+                    self._fmt_num(maximum, compact=True)
+                )
+
+        return name
+
+    def _refresh_legend_texts(self):
+        for text, line in self._legend_texts.items():
+            text.set_text(self._legend_label(line))
+
+    def toggle_legends(self):
+        legends = self._legends()
+
+        if not legends:
+            self._notify("No legends to toggle.", error=True)
+            return
+
+        show = not any(legend.get_visible() for legend in legends)
+
+        for legend in legends:
+            legend.set_visible(show)
+
+        self.fig.canvas.draw_idle()
+
+    def toggle_legend_max(self):
+        if not self._legend_texts:
+            self._notify("No legend entries available.", error=True)
+            return
+
+        self._max_in_legend = not self._max_in_legend
+        self._refresh_legend_texts()
+
+        self.fig.canvas.draw_idle()
+
+    def rename_legend_entry(self, text):
+        line = self._legend_texts.get(text)
+
+        if line is None:
+            return
+
+        new_name = self._ask_string(
+            "Rename series",
+            "New name for this legend entry:",
+            self._names[line]
+        )
+
+        if new_name is None:
+            return
+
+        new_name = new_name.strip()
+
+        if not new_name:
+            self._notify("Empty name ignored.", error=True)
+            return
+
+        self._names[line] = new_name
+        line.set_label(new_name)
+
+        self._refresh_legend_texts()
+
+        if line is self.selected_line:
+            self._update_annotation()
+
+        self.fig.canvas.draw_idle()
+
+    # --------------------------------------------------
+    # 4. Horizontal reference lines
+    # --------------------------------------------------
+
+    def add_horizontal_line(self, event=None):
+        ax = getattr(event, "inaxes", None)
+
+        if ax is None or ax not in self.axes:
+            ax = self.active_ax
+
+        if ax is None and len(self.axes) == 1:
+            ax = self.axes[0]
+
+        if ax is None:
+            self._notify(
+                "Move the mouse over a subplot, then press D.",
+                error=True
+            )
+            return
+
+        value = self._ask_float(
+            "Horizontal reference line",
+            "Y-value for the horizontal line:"
+        )
+
+        if value is None:
+            return
+
+        description = self._ask_string(
+            "Horizontal reference line",
+            "Annotation (optional - leave empty for none):",
+            ""
+        )
+
+        artists = [
+            ax.axhline(
+                value,
+                color="black",
+                linestyle="--",
+                linewidth=1.0,
+                zorder=2
+            )
+        ]
+
+        if description and description.strip():
+            artists.append(
+                ax.text(
+                    0.01,
+                    value,
+                    description.strip(),
+                    transform=ax.get_yaxis_transform(),
+                    fontsize=7,
+                    color="black",
+                    va="bottom",
+                    ha="left",
+                    zorder=3
+                )
+            )
+
+        self._hlines.append(artists)
+        self.fig.canvas.draw_idle()
+
+    # --------------------------------------------------
+    # 5. Copy data
+    # --------------------------------------------------
+
+    def copy_selected(self):
+        line = self.selected_line
+
+        if line is None:
+            self._notify(
+                "No line selected - click a line first, then press C.",
+                error=True
+            )
+            return
+
+        try:
+            x, y = self._line_series(line)
+            n = min(len(x), len(y))
+
+            x_text = self._format_x(
+                x[:n],
+                compact=False,
+                decimal=self.decimal
+            )
+            y_text = [
+                self._fmt_num(v, compact=False, decimal=self.decimal)
+                for v in y[:n]
+            ]
+
+            header = "{}\t{}".format(
+                self._clean_cell(line.axes.get_xlabel()) or "Index",
+                self._clean_cell(self._names[line])
+            )
+
+            rows = [header]
+            rows.extend(
+                "{}\t{}".format(a, b)
+                for a, b in zip(x_text, y_text)
+            )
+
+            self._copy_to_clipboard("\n".join(rows) + "\n")
+
+            self._notify(
+                "Copied {:,} rows of '{}' to clipboard.".format(
+                    n,
+                    self._names[line]
+                )
+            )
+
+        except Exception as exc:
+            self._notify("Copy failed: {}".format(exc), error=True)
+
+    # --------------------------------------------------
+    # 6. Figure size
+    # --------------------------------------------------
+
+    _SIZE_PATTERN = re.compile(
+        r"^\s*(\d+(?:[.,]\d+)?)\s*(?:x|X|\u00d7|\*|;)\s*(\d+(?:[.,]\d+)?)\s*$"
+    )
+
+    def change_figure_size(self):
+        width, height = (v * 2.54 for v in self.fig.get_size_inches())
+
+        current = "{:.1f} x {:.1f}".format(width, height)
+        base = (
+            "Current size (width x height, cm): {}\n"
+            "Enter new size, e.g. 15.7 x 10:".format(current)
+        )
+
+        message = base
+        initial = current
+
+        while True:
+            answer = self._ask_string(
+                "Change figure size",
+                message,
+                initial
+            )
+
+            if answer is None:
+                return
+
+            match = self._SIZE_PATTERN.match(answer)
+
+            if match:
+                new_width = float(match.group(1).replace(",", "."))
+                new_height = float(match.group(2).replace(",", "."))
+
+                if 2.0 <= new_width <= 200.0 and 2.0 <= new_height <= 200.0:
+                    break
+
+                error = "Width and height must be between 2 and 200 cm."
+            else:
+                error = "Use the format 'width x height', e.g. 15.7 x 10."
+
+            initial = answer
+            message = "{}\n{}".format(error, base)
+
+        self.fig.set_size_inches(
+            new_width / 2.54,
+            new_height / 2.54,
+            forward=True
+        )
+
+        if self._relayout is not None:
+            try:
+                self._relayout()
+            except Exception:
+                pass
+
+        self.fig.canvas.draw_idle()
 
 class PlotRes1DLTS(object):
     def __init__(self):
@@ -4280,13 +5146,16 @@ def find_res1d_files(folder):
 
 
 def select_res1d_files(files):
-    """Show a Tkinter multi-select dialog and return selected files."""
+    """Show a Tkinter multi-select dialog with a live name filter and return selected files."""
     if not files:
         return []
 
+    # Sort by last modified, newest first
+    files = sorted(files, key=os.path.getmtime, reverse=True)
+
     root = tk.Tk()
     root.title("Select Result Files")
-    root.geometry("600x500")
+    root.geometry("1200x500")
 
     frame = ttk.Frame(root, padding=10)
     frame.pack(fill="both", expand=True)
@@ -4296,54 +5165,116 @@ def select_res1d_files(files):
         text="Select one or more .res1d files:"
     ).pack(anchor="w", pady=(0, 5))
 
-    listbox = tk.Listbox(
-        frame,
-        selectmode=tk.EXTENDED,
-        width=80,
+    # --- Filter box -------------------------------------------------------
+    filter_frame = ttk.Frame(frame)
+    filter_frame.pack(fill="x", pady=(0, 5))
+
+    ttk.Label(filter_frame, text="Filter:").pack(side="left", padx=(0, 5))
+    filter_var = tk.StringVar()
+    filter_entry = ttk.Entry(filter_frame, textvariable=filter_var)
+    filter_entry.pack(side="left", fill="x", expand=True)
+    count_label = ttk.Label(filter_frame, text="")
+    count_label.pack(side="left", padx=(10, 0))
+
+    # --- Tree -------------------------------------------------------------
+    tree_frame = ttk.Frame(frame)
+    tree_frame.pack(fill="both", expand=True)
+
+    tree = ttk.Treeview(
+        tree_frame,
+        columns=("file", "folder"),
+        show="headings",
+        selectmode="extended",
     )
-    listbox.pack(side="left", fill="both", expand=True)
+    tree.heading("file", text="File", anchor="w")
+    tree.heading("folder", text="Folder", anchor="w")
+    tree.column("file", width=550, anchor="w")
+    tree.column("folder", width=550, anchor="w")
 
-    scrollbar = ttk.Scrollbar(
-        frame,
-        orient="vertical",
-        command=listbox.yview,
-    )
-    scrollbar.pack(side="right", fill="y")
+    v_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=tree.yview)
+    h_scroll = ttk.Scrollbar(tree_frame, orient="horizontal", command=tree.xview)
+    tree.configure(yscrollcommand=v_scroll.set, xscrollcommand=h_scroll.set)
 
-    listbox.configure(yscrollcommand=scrollbar.set)
+    tree_frame.rowconfigure(0, weight=1)
+    tree_frame.columnconfigure(0, weight=1)
+    tree.grid(row=0, column=0, sticky="nsew")
+    v_scroll.grid(row=0, column=1, sticky="ns")
+    h_scroll.grid(row=1, column=0, sticky="ew")
 
-    # Keep full paths, but only display filenames
-    filenames = [os.path.basename(filepath) for filepath in files]
+    # Pre-compute display values. iid = index into `files`, so the selection
+    # can always be mapped back to full paths, regardless of filtering.
+    rows = [
+        (str(i),
+         os.path.basename(fp),
+         os.path.basename(os.path.dirname(fp)))
+        for i, fp in enumerate(files)
+    ]
 
-    for filename in filenames:
-        listbox.insert(tk.END, filename)
+    selected_ids = set()   # persists across filter changes
+    rebuilding = False     # guards against selection events during refresh
 
+    def refresh(*_):
+        nonlocal rebuilding
+        terms = filter_var.get().lower().split()
+
+        rebuilding = True
+        tree.delete(*tree.get_children())
+        shown = 0
+        for iid, filename, folder in rows:
+            name = filename.lower()
+            if all(t in name for t in terms):
+                tree.insert("", "end", iid=iid, values=(filename, folder))
+                shown += 1
+
+        # Restore selection for rows that are visible again
+        visible_selected = [iid for iid in selected_ids if tree.exists(iid)]
+        if visible_selected:
+            tree.selection_set(visible_selected)
+        rebuilding = False
+
+        count_label.config(text=f"{shown} / {len(rows)}")
+
+    def on_select(_event):
+        if rebuilding:
+            return
+        # Update only the rows currently visible; keep hidden selections intact
+        visible = set(tree.get_children())
+        selected_ids.difference_update(visible)
+        selected_ids.update(tree.selection())
+
+    tree.bind("<<TreeviewSelect>>", on_select)
+    filter_var.trace_add("write", refresh)
+
+    # --- Actions ----------------------------------------------------------
     selected_files = []
 
-    def accept():
-        selected_files.extend(
-            files[i]
-            for i in listbox.curselection()
-        )
+    def accept(_event=None):
+        on_select(None)  # make sure the latest selection is captured
+        selected_files.extend(files[int(iid)] for iid in sorted(selected_ids, key=int))
         root.destroy()
 
-    def cancel():
+    def cancel(_event=None):
         root.destroy()
+
+    def double_click(event):
+        iid = tree.identify_row(event.y)
+        if iid:
+            selected_ids.clear()
+            selected_ids.add(iid)
+            accept()
+
+    tree.bind("<Double-Button-1>", double_click)
+    root.bind("<Return>", accept)
+    root.bind("<Escape>", cancel)
 
     button_frame = ttk.Frame(frame)
     button_frame.pack(fill="x", pady=(10, 0))
 
-    ttk.Button(
-        button_frame,
-        text="OK",
-        command=accept,
-    ).pack(side="right", padx=(5, 0))
+    ttk.Button(button_frame, text="OK", command=accept).pack(side="right", padx=(5, 0))
+    ttk.Button(button_frame, text="Cancel", command=cancel).pack(side="right")
 
-    ttk.Button(
-        button_frame,
-        text="Cancel",
-        command=cancel,
-    ).pack(side="right")
+    refresh()
+    filter_entry.focus_set()
 
     root.mainloop()
 
@@ -4385,3 +5316,831 @@ def get_first_layer_folder(layer_parameters):
         return os.path.dirname(data_source)
 
     return None
+
+class PlotRes1DCrossSection:
+    def __init__(self):
+        self.label = "3) Plot Cross Section"
+        self.description = (
+            "Plots the cross-section of a MIKE+ reach together with "
+            "the maximum WaterLevel from a RES1D result file."
+        )
+        self.canRunInBackground = False
+
+    def getParameterInfo(self):
+
+        link = arcpy.Parameter(
+            displayName="Link",
+            name="link",
+            datatype="GPFeatureLayer",
+            parameterType="Required",
+            direction="Input"
+        )
+
+        link.filter.list = ["Polyline"]
+
+        result_file = arcpy.Parameter(
+            displayName="Result files",
+            name="result_files",
+            datatype="DEFile",
+            parameterType="Required",
+            direction="Input",
+            multiValue=True
+        )
+
+        result_file.filter.list = ["res1d"]
+
+        xns_file = arcpy.Parameter(
+            displayName="XNS11 file",
+            name="xns_file",
+            datatype="DEFile",
+            parameterType="Required",
+            direction="Input"
+        )
+
+        xns_file.filter.list = ["xns11"]
+
+        return [
+            link,
+            result_file,
+            xns_file
+        ]
+
+    def isLicensed(self):
+        return True
+
+    # ------------------------------------------------------------------
+    # Automatically select the first selected polyline layer
+    # ------------------------------------------------------------------
+
+    def updateParameters(self, parameters):
+
+        link = parameters[0]
+        result_file = parameters[1]
+        xns_file = parameters[2]
+
+        # ---------------------------------------------------------
+        # Remove surrounding quotes from all parameters
+        # ---------------------------------------------------------
+
+        # for parameter in parameters:
+        #
+        #     if parameter.valueAsText:
+        #
+        #         value = parameter.valueAsText.strip()
+        #
+        #         if len(value) >= 2:
+        #             if (
+        #                     (value.startswith('"') and value.endswith('"'))
+        #                     or
+        #                     (value.startswith("'") and value.endswith("'"))
+        #             ):
+        #                 parameter.value = value[1:-1]
+
+        # ---------------------------------------------------------
+        # Automatically select the selected polyline layer
+        # ---------------------------------------------------------
+
+        if not link.altered:
+
+            try:
+
+                project = arcpy.mp.ArcGISProject("CURRENT")
+                active_map = project.activeMap
+
+                if active_map:
+
+                    polyline_layers = []
+
+                    for layer in active_map.listLayers():
+
+                        try:
+
+                            if (
+                                    layer.isFeatureLayer
+                                    and layer.getSelectionSet()
+                                    and arcpy.Describe(layer).shapeType == "Polyline"
+                            ):
+                                polyline_layers.append(
+                                    layer.longName
+                                )
+
+                        except Exception:
+                            pass
+
+                    if polyline_layers:
+                        link.value = polyline_layers[0]
+
+            except Exception:
+                pass
+
+        # ---------------------------------------------------------
+        # Automatically find XNS11 next to the link feature class
+        # ---------------------------------------------------------
+
+        if link.valueAsText and not xns_file.altered:
+
+            try:
+
+                link_path = link.valueAsText
+
+                desc = arcpy.Describe(link_path)
+
+                # Get the actual feature class path
+                feature_class = desc.catalogPath
+
+                # Directory containing the feature class
+                feature_class_dir = os.path.dirname(
+                    feature_class
+                )
+
+                xns_files = glob.glob(
+                    os.path.join(
+                        feature_class_dir,
+                        "*.xns11"
+                    )
+                )
+
+                if len(xns_files) == 1:
+
+                    xns_file.value = xns_files[0]
+
+                elif len(xns_files) > 1:
+
+                    # Try to find an XNS11 with a matching name
+                    feature_class_name = os.path.splitext(
+                        os.path.basename(feature_class)
+                    )[0].lower()
+
+                    matching_xns = [
+                        path
+                        for path in xns_files
+                        if feature_class_name
+                           in os.path.basename(path).lower()
+                    ]
+
+                    if len(matching_xns) == 1:
+
+                        xns_file.value = matching_xns[0]
+
+                    else:
+
+                        arcpy.AddWarning(
+                            "Multiple XNS11 files found next to "
+                            "the link feature class. Please select "
+                            "the desired XNS11 file."
+                        )
+
+            except Exception:
+                pass
+
+    def updateMessages(self, parameters):
+        return
+
+    # ------------------------------------------------------------------
+    # Main execution
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _setup_interaction(fig, ax):
+
+        state = {
+            "placing_horizontal_line": False,
+            "horizontal_lines": []
+        }
+
+        # -------------------------------------------------------------
+        # Toggle all legends
+        # -------------------------------------------------------------
+
+        def toggle_legends():
+
+            for axis in fig.axes:
+
+                legend = axis.get_legend()
+
+                if legend is None:
+                    continue
+
+                legend.set_visible(
+                    not legend.get_visible()
+                )
+
+            fig.canvas.draw_idle()
+
+        # -------------------------------------------------------------
+        # Change figure size
+        # -------------------------------------------------------------
+
+        def change_figure_size():
+
+            width = simpledialog.askfloat(
+                "Figure size",
+                "Width [inch]:",
+                initialvalue=fig.get_figwidth(),
+                minvalue=2.0,
+                maxvalue=30.0
+            )
+
+            if width is None:
+                return
+
+            height = simpledialog.askfloat(
+                "Figure size",
+                "Height [inch]:",
+                initialvalue=fig.get_figheight(),
+                minvalue=2.0,
+                maxvalue=30.0
+            )
+
+            if height is None:
+                return
+
+            fig.set_size_inches(
+                width,
+                height,
+                forward=True
+            )
+
+            fig.canvas.draw_idle()
+
+        # -------------------------------------------------------------
+        # Activate horizontal line tool
+        # -------------------------------------------------------------
+
+        def activate_horizontal_line():
+
+            state["placing_horizontal_line"] = True
+
+            arcpy.AddMessage(
+                "Click in the plot at the desired elevation "
+                "to insert a horizontal line."
+            )
+
+            fig.canvas.draw_idle()
+
+        # -------------------------------------------------------------
+        # Mouse click
+        # -------------------------------------------------------------
+
+        def on_click(event):
+
+            if event.inaxes != ax:
+                return
+
+            if not state["placing_horizontal_line"]:
+                return
+
+            if event.ydata is None:
+                return
+
+            elevation = event.ydata
+
+            line = ax.axhline(
+                y=elevation,
+                linestyle="--",
+                label=f"Level: {elevation:.2f} m"
+            )
+
+            state["horizontal_lines"].append(
+                line
+            )
+
+            state["placing_horizontal_line"] = False
+
+            legend = ax.get_legend()
+
+            if legend is not None:
+                legend.remove()
+
+            ax.legend()
+
+            # Make the new legend labels clickable
+            legend = ax.get_legend()
+
+            if legend is not None:
+                for text in legend.get_texts():
+                    text.set_picker(True)
+
+            fig.canvas.draw_idle()
+
+            arcpy.AddMessage(
+                f"Horizontal line inserted at "
+                f"{elevation:.3f} m."
+            )
+
+        # -------------------------------------------------------------
+        # Legend label click
+        # -------------------------------------------------------------
+
+        def on_pick(event):
+
+            artist = event.artist
+
+            if not hasattr(artist, "get_text"):
+                return
+
+            legend = ax.get_legend()
+
+            if legend is None:
+                return
+
+            legend_texts = legend.get_texts()
+
+            if artist not in legend_texts:
+                return
+
+            current_label = artist.get_text()
+
+            new_label = simpledialog.askstring(
+                "Rename legend label",
+                "Legend label:",
+                initialvalue=current_label
+            )
+
+            if new_label is None:
+                return
+
+            handles, labels = ax.get_legend_handles_labels()
+
+            try:
+
+                index = labels.index(
+                    current_label
+                )
+
+                handle = handles[index]
+
+                handle.set_label(
+                    new_label
+                )
+
+            except (ValueError, IndexError):
+                pass
+
+            legend.remove()
+
+            ax.legend()
+
+            # Make the recreated legend labels clickable
+            legend = ax.get_legend()
+
+            if legend is not None:
+                for text in legend.get_texts():
+                    text.set_picker(True)
+
+            fig.canvas.draw_idle()
+
+        # -------------------------------------------------------------
+        # Keyboard shortcuts
+        # -------------------------------------------------------------
+
+        def on_key(event):
+
+            if event.key is None:
+                return
+
+            key = event.key.lower()
+
+            if key == "e":
+                toggle_legends()
+
+            elif key == "t":
+                change_figure_size()
+
+            elif key == "d":
+                activate_horizontal_line()
+
+        # -------------------------------------------------------------
+        # Make existing legend labels clickable
+        # -------------------------------------------------------------
+
+        legend = ax.get_legend()
+
+        if legend is not None:
+
+            for text in legend.get_texts():
+                text.set_picker(True)
+
+        # -------------------------------------------------------------
+        # Connect events
+        # -------------------------------------------------------------
+
+        fig.canvas.mpl_connect(
+            "key_press_event",
+            on_key
+        )
+
+        fig.canvas.mpl_connect(
+            "button_press_event",
+            on_click
+        )
+
+        fig.canvas.mpl_connect(
+            "pick_event",
+            on_pick
+        )
+
+        # -------------------------------------------------------------
+        # Instructions
+        # -------------------------------------------------------------
+
+        arcpy.AddMessage(
+            "E           - Show/hide ALL legends"
+        )
+
+        arcpy.AddMessage(
+            "T           - Change figure size"
+        )
+
+        arcpy.AddMessage(
+            "D           - Insert Horizontal Line"
+        )
+
+        arcpy.AddMessage(
+            "Click label - Rename legend label"
+        )
+
+    def execute(self, parameters, messages):
+        link_layer = parameters[0].valueAsText
+        res1d_values = parameters[1].values
+
+        if not res1d_values:
+            raise ValueError(
+                "At least one RES1D file must be supplied."
+            )
+
+        res1d_filepaths = [
+            value.value
+            if hasattr(value, "value")
+            else str(value)
+            for value in res1d_values
+        ]
+
+        # -------------------------------------------------------------
+        # XNS11
+        # -------------------------------------------------------------
+
+        xns_filepath = parameters[2].valueAsText
+
+        # -------------------------------------------------------------
+        # Get selected links
+        # -------------------------------------------------------------
+
+        desc = arcpy.Describe(link_layer)
+
+        if desc.shapeType != "Polyline":
+            raise ValueError(
+                "The Link parameter must be a polyline feature layer."
+            )
+
+        # -------------------------------------------------------------
+        # Find SQLite database from link feature class
+        # -------------------------------------------------------------
+
+        link_desc = arcpy.Describe(link_layer)
+
+        sqlite_path = link_desc.path
+
+        if not sqlite_path.lower().endswith(".sqlite"):
+            raise ValueError(
+                f"Could not determine SQLite database from link "
+                f"feature class.\n"
+                f"Feature class path: {link_desc.catalogPath}"
+            )
+
+        arcpy.AddMessage(
+            f"SQLite: {sqlite_path}"
+        )
+
+        # -------------------------------------------------------------
+        # Import MIKE IO
+        # -------------------------------------------------------------
+
+        libs = import_or_install(["mikeio1d"])
+
+        mikeio1d = libs["mikeio1d"]
+
+        res1d = mikeio1d.res1d
+
+        Res1D = res1d.Res1D
+        QueryDataReach = res1d.QueryDataReach
+
+        # -------------------------------------------------------------
+        # Open XNS11 once
+        # -------------------------------------------------------------
+
+        xns = None
+
+        # -------------------------------------------------------------
+        # Open all RES1D files once
+        # -------------------------------------------------------------
+
+        results = []
+
+        for filepath in res1d_filepaths:
+            arcpy.AddMessage(
+                f"Opening RES1D: {os.path.basename(filepath)}"
+            )
+
+            results.append(
+                (
+                    filepath,
+                    Res1D(filepath)
+                )
+            )
+
+        # -------------------------------------------------------------
+        # Read SQLite
+        # -------------------------------------------------------------
+        muids = [row[0] for row in arcpy.da.SearchCursor(link_layer, ["muid"])]
+
+        import matplotlib
+        matplotlib.use("TkAgg")
+
+        import matplotlib.pyplot as plt
+        plt.close("all")
+        with sqlite3.connect(sqlite_path) as conn:
+
+            # ---------------------------------------------------------
+            # Process each MUID
+            # ---------------------------------------------------------
+
+            for muid in muids:
+
+                arcpy.AddMessage(
+                    ""
+                )
+
+                arcpy.AddMessage(
+                    f"Processing MUID: {muid}"
+                )
+
+                # -----------------------------------------------------
+                # Read link information
+                # -----------------------------------------------------
+
+                cursor = conn.execute(
+                    """
+                    SELECT typeno, topographyid, crsid
+                    FROM msm_Link
+                    WHERE MUID = ?
+                    """,
+                    (muid,)
+                )
+
+                row = cursor.fetchone()
+
+                if row is None:
+                    arcpy.AddWarning(
+                        f"MUID '{muid}' was not found in msm_Link. "
+                        "Skipping."
+                    )
+
+                    continue
+
+                typeno, topography_id, crsid = row
+
+                arcpy.AddMessage(
+                    f"typeno: {typeno}"
+                )
+
+                arcpy.AddMessage(
+                    f"topographyid: {topography_id}"
+                )
+
+                arcpy.AddMessage(
+                    f"crsid: {crsid}"
+                )
+
+                # -----------------------------------------------------
+                # Read cross-section
+                # -----------------------------------------------------
+
+                if typeno == 2:
+
+                    cursor = conn.execute(
+                        """
+                        SELECT hx, wz
+                        FROM ms_CRSD
+                        WHERE crsid = ?
+                          AND active = 1
+                        ORDER BY sqn
+                        """,
+                        (crsid,)
+                    )
+
+                    cross_section = cursor.fetchall()
+
+                    if not cross_section:
+                        arcpy.AddWarning(
+                            f"No active cross-section data found "
+                            f"for crsid '{crsid}'. Skipping {muid}."
+                        )
+
+                        continue
+
+                    x = [
+                        row[0]
+                        for row in cross_section
+                    ]
+
+                    y = [
+                        row[1]
+                        for row in cross_section
+                    ]
+
+                # -----------------------------------------------------
+                # Type 6: Cross-section from XNS11
+                # -----------------------------------------------------
+
+                elif typeno == 6:
+
+                    if not xns_filepath:
+                        raise ValueError(
+                            f"MUID '{muid}' has typeno 6 and therefore "
+                            "requires an XNS11 file."
+                        )
+
+                    if xns is None:
+                        arcpy.AddMessage(
+                            f"Opening XNS11: "
+                            f"{os.path.basename(xns_filepath)}"
+                        )
+
+                        xns = mikeio1d.open(
+                            xns_filepath
+                        )
+
+                else:
+
+                    arcpy.AddWarning(
+                        f"Unsupported typeno {typeno} for "
+                        f"MUID '{muid}'. Expected 2 or 6. "
+                        "Skipping."
+                    )
+
+                    continue
+
+                # -----------------------------------------------------
+                # Create plot
+                # -----------------------------------------------------
+
+                import matplotlib.pyplot as plt
+
+                if typeno == 2:
+                    fig, ax = plt.subplots()
+
+                    ax.plot(
+                        x,
+                        y,
+                        label="Cross-section",
+                        picker=5
+                    )
+
+                    ax.set_xlabel(
+                        "Chainage"
+                    )
+
+                    ax.set_ylabel(
+                        "Elevation [m]"
+                    )
+
+                    ax.grid()
+
+                elif typeno == 6:
+                    xns[
+                        muid,
+                        "0",
+                        str(topography_id)
+                    ].plot()
+
+                    fig = plt.gcf()
+                    ax = plt.gca()
+
+                    ax.set_xlabel(
+                        "Chainage"
+                    )
+
+                    ax.set_ylabel(
+                        "Elevation [m]"
+                    )
+
+                    ax.grid()
+
+                # -----------------------------------------------------
+                # Add WaterLevel from every RES1D
+                # -----------------------------------------------------
+
+                water_level_count = 0
+
+                for res1d_filepath, res in results:
+
+                    filename = os.path.basename(
+                        res1d_filepath
+                    )
+
+                    arcpy.AddMessage(
+                        f"Reading WaterLevel: {filename}"
+                    )
+
+                    query = QueryDataReach(
+                        "WaterLevel",
+                        muid,
+                        0
+                    )
+
+                    try:
+
+                        water_level = res.read(
+                            queries=[query]
+                        )
+
+                        max_water_level = (
+                            water_level
+                            .max()
+                            .max()
+                        )
+
+                    except Exception as exc:
+
+                        arcpy.AddWarning(
+                            f"Could not read WaterLevel for "
+                            f"{muid} from {filename}: {exc}"
+                        )
+
+                        continue
+
+                    arcpy.AddMessage(
+                        f"{filename}: "
+                        f"{max_water_level:.3f} m"
+                    )
+
+                    # -------------------------------------------------
+                    # Label using RES1D filename
+                    # -------------------------------------------------
+
+                    label = (
+                        f"{os.path.splitext(filename)[0]}: "
+                        f"{max_water_level:.2f} m"
+                    )
+
+                    ax.axhline(
+                        y=max_water_level,
+                        linestyle="--",
+                        label=label
+                    )
+
+                    water_level_count += 1
+
+                # -----------------------------------------------------
+                # No valid results
+                # -----------------------------------------------------
+
+                if water_level_count == 0:
+                    arcpy.AddWarning(
+                        f"No WaterLevel data could be read for "
+                        f"MUID '{muid}'."
+                    )
+
+                # -----------------------------------------------------
+                # Interactive controls
+                # -----------------------------------------------------
+
+                # self._setup_interaction(
+                #     fig,
+                #     ax
+                # )
+
+                ax.legend()
+
+                fig.canvas.manager.set_window_title(
+                    f"{muid} - Water Level"
+                )
+
+                fig.tight_layout()
+                # plt.show()
+
+        # -------------------------------------------------------------
+        # Show all figures
+        # -------------------------------------------------------------
+        plt.close("ALL")
+        plt.plot(1,1)
+        import matplotlib
+        arcpy.AddMessage(
+            f"Matplotlib backend: {matplotlib.get_backend()}"
+        )
+
+        arcpy.AddMessage(
+            f"Interactive: {plt.isinteractive()}"
+        )
+        plt.show()
+
+if __name__ == "__main__":
+    res1d_file = r"C:\Users\ELNN.RAMBOLL.000\OneDrive - Ramboll\Documents\KPRP\KPRP_068A\KPRP_068A_bolt_m1d - Result Files\KPRP_068A_20161201_20261201_7_regnmaalereBaseDefault_LTS_extreme_statistics.res1d"
+
+    readRes1D(
+        res1d_file,
+        MU_model=None,
+        gdb_path=r"C:\Users\ELNN.RAMBOLL.000\OneDrive - Ramboll\Documents\ArcGIS\Projects\SON_083\scratch.gdb",
+        date_filter=None,
+        lts_rank=None
+    )

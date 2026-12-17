@@ -3,6 +3,7 @@ import numpy as np
 import re
 import arcpy
 import tkinter
+import math
 
 if "mapping" in dir(arcpy):
     arcgis_pro = False
@@ -20,7 +21,7 @@ class Toolbox(object):
         self.alias = "Set Definition Query to Selection"
         self.canRunInBackground = True
         # List of tool classes associated with this toolbox
-        self.tools = [SetDefinitionQuery, SummarizeSelection, CopyInExpression]
+        self.tools = [SetDefinitionQuery, SummarizeSelection, CopyInExpression, CreateSelectionCircle]
 
 
 class SetDefinitionQuery(object):
@@ -469,3 +470,396 @@ class CopyInExpression(object):
 
         copy_to_clipboard(expression)
         arcpy.AddMessage(expression)
+
+class CreateSelectionCircle:
+
+    def __init__(self):
+        self.label = "Create Selection Circle"
+        self.description = "Create circles around selected features."
+        self.canRunInBackground = False
+
+    def getParameterInfo(self):
+
+        params = []
+
+        # Input layer
+        p0 = arcpy.Parameter(
+            displayName="Input Feature Layer",
+            name="input_layer",
+            datatype="GPFeatureLayer",
+            parameterType="Required",
+            direction="Input"
+        )
+        params.append(p0)
+
+        # Diameter
+        p1 = arcpy.Parameter(
+            displayName="Circle Diameter (meters)",
+            name="diameter",
+            datatype="GPDouble",
+            parameterType="Required",
+            direction="Input"
+        )
+        p1.value = 60
+        params.append(p1)
+
+        # Optional append target
+        p2 = arcpy.Parameter(
+            displayName="Append to Existing Polygon Layer",
+            name="append_target",
+            datatype="GPFeatureLayer",
+            parameterType="Optional",
+            direction="Input"
+        )
+        params.append(p2)
+
+        # Output
+        p3 = arcpy.Parameter(
+            displayName="Output Feature Class",
+            name="output",
+            datatype="DEFeatureClass",
+            parameterType="Derived",
+            direction="Output"
+        )
+        params.append(p3)
+
+        return params
+
+    def updateParameters(self, parameters):
+
+        # Find first layer with active selection.
+        if not parameters[0].altered:
+
+            try:
+                aprx = arcpy.mp.ArcGISProject("CURRENT")
+                active_map = aprx.activeMap
+
+                if active_map:
+
+                    for layer in active_map.listLayers():
+
+                        if not layer.isFeatureLayer:
+                            continue
+
+                        try:
+                            if layer.getSelectionSet():
+
+                                # Use longName to resolve group layers.
+                                parameters[0].value = layer.longName
+                                break
+
+                        except Exception:
+                            continue
+
+            except Exception:
+                pass
+
+        return
+
+    def updateMessages(self, parameters):
+
+        if parameters[0].value:
+
+            try:
+                layer = parameters[0].value
+
+                if not layer.getSelectionSet():
+                    parameters[0].setWarningMessage(
+                        "The input layer has no active selection."
+                    )
+
+            except Exception:
+                pass
+
+        if parameters[2].value:
+
+            try:
+                if arcpy.Describe(
+                    parameters[2].value
+                ).shapeType != "Polygon":
+
+                    parameters[2].setErrorMessage(
+                        "Append target must be a polygon layer."
+                    )
+
+            except Exception:
+                pass
+
+        return
+
+    def execute(self, parameters, messages):
+
+        input_layer = parameters[0].valueAsText
+        diameter = float(parameters[1].value)
+        append_target = parameters[2].valueAsText
+
+        if diameter <= 0:
+            raise arcpy.ExecuteError(
+                "Circle diameter must be greater than zero."
+            )
+
+        desc = arcpy.Describe(input_layer)
+        shape_type = desc.shapeType
+        spatial_ref = desc.spatialReference
+
+        selection = desc.FIDSet
+
+        if not selection:
+            raise arcpy.ExecuteError(
+                "The input layer has no selected features."
+            )
+
+        arcpy.AddMessage(
+            f"Selected features: {len(selection.split(';'))}"
+        )
+
+        # Create temporary output.
+        temp_fc = arcpy.CreateUniqueName(
+            "SelectionCircle",
+            arcpy.env.scratchGDB
+        )
+
+        # --------------------------------------------------
+        # POINTS: One circle around each selected point.
+        # --------------------------------------------------
+
+        if shape_type == "Point":
+
+            arcpy.analysis.Buffer(
+                input_layer,
+                temp_fc,
+                f"{diameter / 2} Meters",
+                dissolve_option="NONE",
+                method="PLANAR"
+            )
+
+        # --------------------------------------------------
+        # POLYLINES / POLYGONS:
+        # One enclosing circle around the selection.
+        # --------------------------------------------------
+
+        else:
+
+            # Work in the input's own system if it's projected,
+
+            # otherwise in ETRS89 / UTM zone 32N.
+
+            if spatial_ref.type == "Projected":
+
+                work_sr = spatial_ref
+
+            else:
+
+                work_sr = arcpy.SpatialReference(25832)
+
+                if spatial_ref.name == "Unknown":
+                    arcpy.AddWarning(
+
+                        "Input has no coordinate system. Assuming UTM32."
+
+                    )
+
+            geometries = []
+
+            # spatial_reference reprojects lat/long input on the fly.
+
+            with arcpy.da.SearchCursor(
+
+                    input_layer,
+
+                    ["SHAPE@"],
+
+                    spatial_reference=work_sr
+
+            ) as cursor:
+
+                for row in cursor:
+
+                    if row[0]:
+                        geometries.append(row[0])
+
+            if not geometries:
+                raise arcpy.ExecuteError(
+
+                    "No valid geometries found."
+
+                )
+
+            xmin = min(g.extent.XMin for g in geometries)
+
+            ymin = min(g.extent.YMin for g in geometries)
+
+            xmax = max(g.extent.XMax for g in geometries)
+
+            ymax = max(g.extent.YMax for g in geometries)
+
+            cx = (xmin + xmax) / 2
+
+            cy = (ymin + ymax) / 2
+
+            # Radius in map units (metres for UTM).
+
+            radius = math.hypot(xmax - xmin, ymax - ymin) / 2
+
+            centre = arcpy.PointGeometry(
+
+                arcpy.Point(cx, cy),
+
+                work_sr
+
+            )
+
+            circle = centre.buffer(radius)
+
+            arcpy.management.CreateFeatureclass(
+                os.path.dirname(temp_fc),
+                os.path.basename(temp_fc),
+                "POLYGON",
+                spatial_reference=work_sr
+            )
+
+            count = 0
+
+            with arcpy.da.SearchCursor(
+                    input_layer,
+                    ["SHAPE@"],
+                    spatial_reference=work_sr
+            ) as search, arcpy.da.InsertCursor(
+                temp_fc,
+                ["SHAPE@"]
+            ) as insert:
+
+                for (geometry,) in search:
+                    if not geometry:
+                        continue
+
+                    ext = geometry.extent
+
+                    centre = arcpy.PointGeometry(
+                        arcpy.Point(
+                            (ext.XMin + ext.XMax) / 2,
+                            (ext.YMin + ext.YMax) / 2
+                        ),
+                        work_sr
+                    )
+
+                    # Half the bounding box diagonal encloses the feature.
+                    # Fit the feature, but never go below the set diameter.
+                    radius = max(
+                        math.hypot(ext.width, ext.height) / 2,
+                        diameter / 2
+                    )
+
+                    insert.insertRow([centre.buffer(radius)])
+                    count += 1
+
+            if count == 0:
+                raise arcpy.ExecuteError(
+                    "No valid geometries found."
+                )
+
+        # --------------------------------------------------
+        # APPEND OR CREATE NEW MAP LAYER.
+        # --------------------------------------------------
+
+        if append_target:
+
+            target_desc = arcpy.Describe(append_target)
+
+            if target_desc.shapeType != "Polygon":
+                raise arcpy.ExecuteError(
+                    "Append target must be a polygon feature class."
+                )
+
+            arcpy.AddMessage(
+                f"Appending circles to: {target_desc.name}"
+            )
+
+            arcpy.management.Append(
+                temp_fc,
+                append_target,
+                "NO_TEST"
+            )
+
+            output_fc = target_desc.catalogPath
+
+            # Remove temporary feature class.
+            arcpy.management.Delete(temp_fc)
+
+            arcpy.AddMessage(
+                "Circles appended. Existing map layer retained."
+            )
+
+        else:
+
+            output_fc = temp_fc
+
+            aprx = arcpy.mp.ArcGISProject("CURRENT")
+            active_map = aprx.activeMap
+
+            output_layer = active_map.addDataFromPath(output_fc)
+
+            self.set_outline_symbology(output_layer)
+
+            arcpy.AddMessage(
+                "New selection circle layer added to map."
+            )
+
+        parameters[3].value = output_fc
+
+        arcpy.AddMessage("Finished.")
+
+    # ------------------------------------------------------
+    # SYMBOLOGY
+    # ------------------------------------------------------
+
+    @staticmethod
+    def set_outline_symbology(layer):
+
+        cim = layer.getDefinition("V3")
+
+        # Red outline.
+        red = arcpy.cim.CreateCIMObjectFromClassName(
+            "CIMRGBColor", "V3"
+        )
+        red.values = [255, 0, 0, 100]
+
+        # Explicit 2 pt solid stroke.
+        stroke = arcpy.cim.CreateCIMObjectFromClassName(
+            "CIMSolidStroke", "V3"
+        )
+        stroke.enable = True
+        stroke.color = red
+        stroke.width = 2.0
+
+        # Transparent fill.
+        fill = arcpy.cim.CreateCIMObjectFromClassName(
+            "CIMSolidFill", "V3"
+        )
+        fill.enable = True
+
+        transparent = arcpy.cim.CreateCIMObjectFromClassName(
+            "CIMRGBColor", "V3"
+        )
+        transparent.values = [255, 255, 255, 0]
+
+        fill.color = transparent
+
+        # Polygon symbol with separate fill and outline layers.
+        polygon_symbol = arcpy.cim.CreateCIMObjectFromClassName(
+            "CIMPolygonSymbol", "V3"
+        )
+        polygon_symbol.symbolLayers = [fill, stroke]
+
+        symbol_reference = arcpy.cim.CreateCIMObjectFromClassName(
+            "CIMSymbolReference", "V3"
+        )
+        symbol_reference.symbol = polygon_symbol
+
+        renderer = arcpy.cim.CreateCIMObjectFromClassName(
+            "CIMSimpleRenderer", "V3"
+        )
+        renderer.symbol = symbol_reference
+
+        cim.renderer = renderer
+        layer.setDefinition(cim)

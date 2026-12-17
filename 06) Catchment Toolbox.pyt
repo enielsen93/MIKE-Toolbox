@@ -212,7 +212,24 @@ class CatchmentProcessing(object):
         arcpy.CopyFeatures_management(catchments,ms_catchments)
         
         arcpy.SetProgressor ("default", "Answer user promt (may be behind window)")
-        userquery = pythonaddins.MessageBox("Calculate and assign imperviousness to %s catchments?" % (arcpy.GetCount_management(ms_catchments)[0]), "Confirm Assignment", 4)
+        if arcgis_pro:
+            import tkinter as tk
+            from tkinter import messagebox
+
+            def confirm_assignment(num_features):
+                root = tk.Tk()
+                root.withdraw()  # Hide the main window
+                result = messagebox.askyesno("Calculate and assign imperviousness to %s catchments?" % (arcpy.GetCount_management(ms_catchments)[0]), "Confirm Assignment")
+                root.destroy()
+                return result
+
+            userquery = confirm_assignment(len(catchments))
+            if userquery:
+                userquery = "Yes"
+        else:
+            userquery = pythonaddins.MessageBox(
+                "Calculate and assign imperviousness to %s catchments?" % (arcpy.GetCount_management(ms_catchments)[0]),
+                "Confirm Assignment", 4)
         if userquery == "Yes":
             arcpy.AddMessage ("Repairing catchments layer")
             arcpy.RepairGeometry_management(ms_catchments)
@@ -442,6 +459,24 @@ class CatchmentProcessingAlt(object):
         arcpy.CopyFeatures_management(parameters[3].ValueAsText,ms_catchments)
 
         arcpy.SetProgressor ("default", "Answer user promt (may be behind window)")
+        if arcgis_pro:
+            import tkinter as tk
+            from tkinter import messagebox
+
+            def confirm_assignment(num_features):
+                root = tk.Tk()
+                root.withdraw()  # Hide the main window
+                result = messagebox.askyesno("Calculate and assign imperviousness to %s catchments?" % (arcpy.GetCount_management(ms_catchments)[0]), "Confirm Assignment", 4)
+                root.destroy()
+                return result
+
+            userquery = confirm_assignment(len(catchments))
+            if userquery:
+                userquery = "Yes"
+        else:
+            userquery = pythonaddins.MessageBox(
+                "Calculate and assign imperviousness to %s catchments?" % (arcpy.GetCount_management(ms_catchments)[0]),
+                "Confirm Assignment", 4)
         userquery = pythonaddins.MessageBox("Calculate and assign imperviousness to %s catchments?" % (arcpy.GetCount_management(ms_catchments)[0]), "Confirm Assignment", 4)
         if userquery == "Yes":
             arcpy.AddMessage ("Repairing catchments layer")
@@ -2152,7 +2187,7 @@ class CatchmentSlopeAnalysis(object):
         msm_Node = os.path.join(MU_database, "msm_Node")
         msm_Catchment = catchment_layer
 
-        catchments_output = r"in_memory\catchments_export"
+        # catchments_output = r"in_memory\catchments_export"
         clipped_raster = "in_memory\DTM_clipped"
         # clipped_raster = "in_memory\DTM"
         clipped_raster_resampled = "in_memory\DTM_c"
@@ -2160,6 +2195,11 @@ class CatchmentSlopeAnalysis(object):
         raster_points_mapped = "in_memory\DTM_clipped_resampled_points_mapped"
         # raster_points = "in_memory\DTM_clipped_resampled_points.shp"
         # catchment_loop = "in_memory\Catchment_loop"
+
+        catchments_output = arcpy.CreateUniqueName(
+            "catchments_export",
+            "in_memory"
+        )
 
         arcpy.management.CopyFeatures(msm_Catchment, catchments_output)
 

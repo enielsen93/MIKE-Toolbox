@@ -18,6 +18,9 @@ import sys
 from collections import OrderedDict
 import traceback
 
+import struct
+import uuid
+
 if "mapping" in dir(arcpy):
     arcgis_pro = False
     import arcpy.mapping as arcpymapping
@@ -173,7 +176,7 @@ class Toolbox(object):
         # List of tool classes associated with this toolbox
         if arcgis_pro:
             self.tools = [Dandas2MULinks, DDS2Tilbudsliste,
-                          CopyMikeUrbanFeatures]  # Dandas2ArcGIS
+                          CopyMikeUrbanFeatures, CopyFeaturesToSpatiaLite]  # Dandas2ArcGIS
         else:
             self.tools = [Dandas2MULinks, GPSManholes, DDS2ArcGISMU, DDS2ArcGISRK, DDS2Tilbudsliste,
                           CopyMikeUrbanFeatures]  # Dandas2ArcGIS
@@ -564,7 +567,7 @@ class Dandas2MULinks(object):
                     "Bundkote") is not None else None
 
                 msm_Node_Table["Diameter"] = float(nodes[nodei].find("DiameterBredde").text) / 1e3 if nodes[nodei].find(
-                    "DiameterBredde") is not None else 1
+                    "DiameterBredde") is not None else None
 
                 msm_Node_Table["NetTypeNo"] = int(nodes[nodei].find("TypeAfloebKode").text) if nodes[nodei].find(
                     "TypeAfloebKode") is not None else None
@@ -941,9 +944,17 @@ class Dandas2MULinks(object):
             label_class.expression = label_exp
 
         if dandas_ledninger:
-            addLayer(os.path.dirname(os.path.realpath(__file__)) + "\Data\msm_Link_DDS.lyr", msm_Link,
+            dds_ledninger_lyr = addLayer(os.path.dirname(os.path.realpath(__file__)) + "\Data\msm_Link_DDS.lyr", msm_Link,
                      empty_group_layer,
                      'FILEGDB_WORKSPACE')
+
+            for label_class in dds_ledninger_lyr.listLabelClasses():
+                if "[TypeNo] == '6'" in label_class.expression:
+                    label_class.expression = label_class.expression.replace(
+                        "[TypeNo] == '6'",
+                        "[TypeNo] == '6' or [TypeNo] == '4'"
+                    )
+
 
             links_with_faulty_uplevel = []
             links_with_faulty_dwlevel = []
@@ -1469,7 +1480,7 @@ class CopyMikeUrbanFeatures(object):
                 
         if msm_Orifice:
             msm_Orifice_muids = [row[0] for row in arcpy.da.SearchCursor(msm_Orifice, ["MUID"])]
-            orifices_count = len(muid)
+            orifices_count = len(msm_Orifice_muids)
             if ".sqlite" in arcpy.Describe(msm_Orifice).catalogPath:
                 from_mike = True
 
@@ -2432,3 +2443,371 @@ class DDS2ArcGISMU(object):
                                                 where_clause=where_clause)
 
         return
+    
+class CopyFeaturesToSpatiaLite:
+    def __init__(self):
+        self.label = "Copy features to SpatiaLite"
+        self.description = (
+            "Appends geometries to msm_Catchment in an existing SpatiaLite "
+            "database. Only source geometry is copied; source attributes are ignored."
+        )
+        self.canRunInBackground = False
+
+    def getParameterInfo(self):
+        source = arcpy.Parameter(
+            displayName="Feature class",
+            name="in_features",
+            datatype="GPFeatureLayer",
+            parameterType="Required",
+            direction="Input"
+        )
+
+        database = arcpy.Parameter(
+            displayName="SQLite database",
+            name="sqlite_database",
+            datatype="DEFile",
+            parameterType="Required",
+            direction="Input"
+        )
+        database.filter.list = ["sqlite", "db"]
+
+        table = arcpy.Parameter(
+            displayName="SQLite table",
+            name="sqlite_table",
+            datatype="GPString",
+            parameterType="Required",
+            direction="Input"
+        )
+        table.filter.type = "ValueList"
+        table.filter.list = ["msm_Catchment"]
+        table.value = "msm_Catchment"
+
+        return [source, database, table]
+
+    def isLicensed(self):
+        return True
+
+    def updateParameters(self, parameters):
+        source_parameter = parameters[0]
+
+        # Respect a manually selected input. Otherwise, find the first selected
+        # feature layer in the active map. longName is intentional: it preserves
+        # the group-layer path for layers nested inside group layers.
+        if not source_parameter.altered:
+            try:
+                project = arcpy.mp.ArcGISProject("CURRENT")
+                active_map = project.activeMap
+
+                if active_map is not None:
+                    for layer in active_map.listLayers():
+                        if not layer.isFeatureLayer:
+                            continue
+
+                        try:
+                            if layer.getSelectionSet():
+                                source_parameter.value = layer.longName
+                                break
+                        except Exception:
+                            continue
+            except Exception:
+                pass
+
+        return
+
+    def updateMessages(self, parameters):
+        database = parameters[1].valueAsText
+        table = parameters[2].valueAsText
+
+        if database and not os.path.isfile(database):
+            parameters[1].setErrorMessage("The SQLite database file does not exist.")
+
+        if table and table != "msm_Catchment":
+            parameters[2].setErrorMessage("Only msm_Catchment is currently supported.")
+
+        return
+
+    @staticmethod
+    def _quote_identifier(identifier):
+        """Safely quote an SQLite table or column identifier."""
+        return '"' + str(identifier).replace('"', '""') + '"'
+
+    @staticmethod
+    def _spatialite_blob(wkb, extent, srid):
+        """
+        Wrap standard little- or big-endian OGC WKB in a SpatiaLite geometry BLOB.
+
+        SpatiaLite BLOB layout:
+          0x00 | endian | SRID | MBR (minx,maxx,miny,maxy) | 0x7C | WKB | 0xFE
+
+        The WKB and its coordinate values are not modified.
+        """
+        xmin = float(extent.XMin)
+        xmax = float(extent.XMax)
+        ymin = float(extent.YMin)
+        ymax = float(extent.YMax)
+
+        if not all(map(lambda v: v == v and abs(v) != float("inf"),
+                       (xmin, xmax, ymin, ymax))):
+            raise ValueError("Geometry has an invalid or non-finite extent.")
+
+        header = (
+            b"\x00"
+            + b"\x01"  # little-endian marker for SRID and MBR
+            + struct.pack("<i", int(srid))
+            + struct.pack("<dddd", xmin, xmax, ymin, ymax)
+            + b"\x7c"
+        )
+        return header + bytes(wkb) + b"\xfe"
+
+    @staticmethod
+    def _wkb_geometry_type(wkb):
+        """Return the base OGC WKB geometry type (e.g. 3=Polygon, 6=MultiPolygon)."""
+        wkb = bytes(wkb)
+        if len(wkb) < 5:
+            raise ValueError("Source geometry contains invalid WKB.")
+        byte_order = wkb[0]
+        if byte_order == 1:
+            return struct.unpack("<I", wkb[1:5])[0] & 0xFF
+        if byte_order == 0:
+            return struct.unpack(">I", wkb[1:5])[0] & 0xFF
+        raise ValueError("Source WKB has an unknown byte-order marker.")
+
+    @staticmethod
+    def _polygon_to_multipolygon(wkb):
+        """Wrap a Polygon WKB as a one-member MultiPolygon without changing coordinates."""
+        wkb = bytes(wkb)
+        byte_order = wkb[0]
+        if byte_order not in (0, 1):
+            raise ValueError("Source WKB has an unknown byte-order marker.")
+        endian = "<" if byte_order == 1 else ">"
+        polygon_type = struct.unpack(endian + "I", wkb[1:5])[0]
+        if (polygon_type & 0xFF) != 3:
+            raise ValueError("Expected Polygon WKB.")
+        multi_header = bytes([byte_order]) + struct.pack(endian + "II", 6, 1)
+        return multi_header + wkb
+
+    @staticmethod
+    def _multipolygon_to_polygon(wkb):
+        """
+        Unwrap a one-member MultiPolygon WKB as Polygon WKB.
+        Refuses multi-member geometries rather than dropping parts.
+        """
+        wkb = bytes(wkb)
+        byte_order = wkb[0]
+        if byte_order not in (0, 1):
+            raise ValueError("Source WKB has an unknown byte-order marker.")
+        endian = "<" if byte_order == 1 else ">"
+        geometry_type = struct.unpack(endian + "I", wkb[1:5])[0]
+        if (geometry_type & 0xFF) != 6:
+            raise ValueError("Expected MultiPolygon WKB.")
+        count = struct.unpack(endian + "I", wkb[5:9])[0]
+        if count != 1:
+            raise ValueError(
+                "A multipart source geometry cannot be inserted into a "
+                "singlepart Polygon destination."
+            )
+        polygon_wkb = wkb[9:]
+        if len(polygon_wkb) < 5 or (polygon_wkb[0] not in (0, 1)):
+            raise ValueError("Invalid Polygon member in MultiPolygon WKB.")
+        return polygon_wkb
+
+    def execute(self, parameters, messages):
+        source_fc = parameters[0].valueAsText
+        sqlite_path = parameters[1].valueAsText
+        target_table_name = parameters[2].valueAsText
+
+        if not os.path.isfile(sqlite_path):
+            raise arcpy.ExecuteError("SQLite database does not exist: {}".format(sqlite_path))
+
+        # Values from the supplied msm_Catchment template row.
+        # Fields not listed here are deliberately omitted from INSERT, allowing
+        # the database's own NULL/default behaviour to apply.
+        default_values = {
+            "altid": 0,
+            "active": 1,
+            "enabled": 1,
+            "persons": 0,
+            "hydrologicalmodelno": 1,
+            "modelaimparea": 0,
+            "modelaparaid": "-DEFAULT-",
+            "modelalocalno": 1,
+            "modelaconctime": 420,
+            "modelarfactor": 0.8,
+            "modelailoss": 0.0006,
+            "modelacoeffno": 1,
+            "modelatacoeff": 0,
+            "modelatacurveid": "TACurve1",
+            "nettypeno": 2,
+            "frictypeno": 1,
+            "lossdefinition": "Permeable",
+            "newuklanduseid": 0,
+            "newukinitapi": 0.5,
+        }
+
+        # Connect with the standard-library SQLite driver. No SpatiaLite extension
+        # is needed because the geometry BLOB is assembled directly below.
+        try:
+            conn = sqlite3.connect(sqlite_path, timeout=30)
+            conn.execute("PRAGMA busy_timeout = 30000")
+        except sqlite3.Error as exc:
+            raise arcpy.ExecuteError("Could not connect to SQLite database: {}".format(exc))
+
+        inserted = 0
+        skipped_null = 0
+
+        try:
+            # Read SpatiaLite metadata to discover the actual geometry column and SRID.
+            metadata = conn.execute(
+                """
+                SELECT f_geometry_column, geometry_type, coord_dimension, srid
+                FROM geometry_columns
+                WHERE lower(f_table_name) = lower(?)
+                """,
+                (target_table_name,)
+            ).fetchone()
+
+            if metadata is None:
+                raise RuntimeError(
+                    "Could not find '{}' in SpatiaLite geometry_columns.".format(
+                        target_table_name
+                    )
+                )
+
+            geometry_column, geometry_type, coord_dimension, srid = metadata
+            geometry_type = int(geometry_type)
+            srid = int(srid)
+
+            # SpatiaLite geometry_type base values: 3=POLYGON, 6=MULTIPOLYGON.
+            # Z/M dimensional variants may use offsets of 1000/2000/3000.
+            target_base_type = geometry_type % 1000
+
+            if target_base_type not in (3, 6):
+                raise RuntimeError(
+                    "Destination geometry type is not Polygon or MultiPolygon "
+                    "(geometry_type={}).".format(geometry_type)
+                )
+
+            # Discover actual destination columns.
+            table_info = conn.execute(
+                "PRAGMA table_info({})".format(
+                    self._quote_identifier(target_table_name)
+                )
+            ).fetchall()
+            destination_columns = {row[1].lower(): row[1] for row in table_info}
+
+            if "muid" not in destination_columns:
+                raise RuntimeError("Destination table has no MUID column.")
+
+            actual_geometry_column = destination_columns.get(geometry_column.lower())
+            if actual_geometry_column is None:
+                raise RuntimeError(
+                    "Geometry column '{}' was not found in the destination table.".format(
+                        geometry_column
+                    )
+                )
+            geometry_column = actual_geometry_column
+
+            # Only include default fields that actually exist in this database.
+            insert_values = {
+                destination_columns[name]: value
+                for name, value in default_values.items()
+                if name in destination_columns
+            }
+
+            missing_defaults = [
+                name for name in default_values if name not in destination_columns
+            ]
+            if missing_defaults:
+                arcpy.AddWarning(
+                    "These default fields are absent from the destination table "
+                    "and will be ignored: {}".format(", ".join(missing_defaults))
+                )
+
+            # MUID is generated because no source attributes are copied.
+            insert_columns = ["muid"] + list(insert_values.keys()) + [geometry_column]
+            quoted_columns = ", ".join(
+                self._quote_identifier(name) for name in insert_columns
+            )
+            placeholders = ", ".join("?" for _ in insert_columns)
+            insert_sql = "INSERT INTO {} ({}) VALUES ({})".format(
+                self._quote_identifier(target_table_name),
+                quoted_columns,
+                placeholders
+            )
+
+            source_desc = arcpy.Describe(source_fc)
+            if not getattr(source_desc, "shapeType", None):
+                raise RuntimeError("The input is not a feature class or feature layer.")
+
+            source_count = int(arcpy.management.GetCount(source_fc)[0])
+            arcpy.AddMessage("Features to copy: {}".format(source_count))
+            arcpy.AddMessage("Destination: {}.{}".format(
+                target_table_name, geometry_column
+            ))
+            arcpy.AddMessage("Destination SRID: {}".format(srid))
+            arcpy.AddMessage("Coordinates will not be reprojected or modified.")
+
+            # SearchCursor on a selected feature layer returns only selected features.
+            # SHAPE@ is the only source field accessed.
+            conn.execute("BEGIN IMMEDIATE")
+
+            with arcpy.da.SearchCursor(source_fc, ["SHAPE@"]) as cursor:
+                for (shape,) in cursor:
+                    if shape is None:
+                        skipped_null += 1
+                        continue
+
+                    wkb = bytes(shape.WKB)
+                    if not wkb:
+                        skipped_null += 1
+                        continue
+
+                    source_type = self._wkb_geometry_type(wkb)
+
+                    if target_base_type == 6 and source_type == 3:
+                        wkb = self._polygon_to_multipolygon(wkb)
+                    elif target_base_type == 3 and source_type == 6:
+                        wkb = self._multipolygon_to_polygon(wkb)
+                    elif source_type not in (3, 6):
+                        raise RuntimeError(
+                            "Source geometry is not Polygon/MultiPolygon "
+                            "(WKB geometry type {}).".format(source_type)
+                        )
+
+                    geometry_blob = self._spatialite_blob(
+                        wkb, shape.extent, srid
+                    )
+
+                    muid = "C_" + uuid.uuid4().hex
+                    values = [muid]
+                    values.extend(insert_values.values())
+                    values.append(sqlite3.Binary(geometry_blob))
+
+                    conn.execute(insert_sql, values)
+                    inserted += 1
+
+                    if inserted % 100 == 0:
+                        arcpy.AddMessage("Inserted {} features...".format(inserted))
+
+            conn.commit()
+
+        except Exception as exc:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise arcpy.ExecuteError(
+                "Copy failed; transaction rolled back.\n{}".format(exc)
+            )
+
+        finally:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+        arcpy.AddMessage(
+            "Finished. Inserted {} features; skipped {} null geometries.".format(
+                inserted, skipped_null
+            )
+        )

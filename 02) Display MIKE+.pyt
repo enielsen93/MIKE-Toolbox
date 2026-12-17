@@ -1683,7 +1683,7 @@ class DisplaySqlitePro(object):
             parameterType="Required",
             multiValue="True",
             direction="Input")
-        sqlite_database.filter.list = ["sqlite"]
+        sqlite_database.filter.list = ["sqlite", "gdb"]
 
         join_catchments = arcpy.Parameter(
             displayName="Join catchments with imperviousness from msm_HModA table",

@@ -16,11 +16,11 @@ else:
     extension = ""
     # MU_model = r"C:\Users\elnn\OneDrive - Ramboll\Documents\Aarhus Vand\Fredensvang\MIKE\FRE_005\FRE_005.sqlite"
     # res1d_file = r"C:\Users\elnn\OneDrive - Ramboll\Documents\Aarhus Vand\Fredensvang\MIKE\FRE_005\FRE_005_m1d - Result Files\FRE_005_CDS5_156_240_valideringBaseDefault_Network_HD.res1d"
-    MU_model = r"C:\Users\elnn\OneDrive - Ramboll\Documents\Gjellerup\Mike Urban\_ORIGINAL\Gjellerup_X06_1_V1_P2_u.soenderbakken_Rbassin.mdb"
-    res1d_file = r"C:\Users\elnn\OneDrive - Ramboll\Documents\Gjellerup\Mike Urban\_ORIGINAL\NW_CDS5_1,5_240_X06-1_P2_u.sdr_RbassinBase.PRF"
+    MU_model = r"C:\Papirkurv\KPRP_21A.mdb"
+    res1d_file = r"C:\Papirkurv\KPRP_21A_CDS10_1_110_ikkePlusBase.PRF"
 
 if not 'MU_model' in locals(): # Guessing where MIKE+ database is. Write path of MIKE-model above if not correct
-    model_folder = os.path.dirname(os.path.dirname(res1d_file))
+    model_folder = os.path.dir0name(os.path.dirname(res1d_file))
     MU_model = os.path.join(model_folder, os.path.basename(model_folder)) + ".sqlite"
     if os.path.exists(MU_model):
         print("Assuming MIKE+ database is %s" % (MU_model))
@@ -36,7 +36,7 @@ ms_Catchment = os.path.join(MU_model, "ms_Catchment" if ".mdb" in MU_model else 
 msm_CatchCon = os.path.join(MU_model, "msm_CatchCon")
 
 filter_to_extent = None
-# filter_to_extent = [571790, 6225063, 572819, 6226104] #HAT40
+# filter_to_extent = [716200, 6181800, 716200+1e3, 6181800+1e3] #HAT40
 # filter_to_extent = [571721, 6219599, 573205, 6220639] #SON_215
 
 

@@ -3,13 +3,12 @@
 # Contact: 
 # E-mail: enielsen93@hotmail.com
 
-import os
-import sys
-import numpy as np
-import sqlite3
 import arcpy
+import os
+import re
+import sqlite3
 import tkinter as tk
-from collections import Counter
+from tkinter import messagebox
 
 if "mapping" in dir(arcpy):
     arcgis_pro = False
@@ -31,7 +30,7 @@ class Toolbox(object):
         self.alias = ""
 
         # List of tool classes associated with this toolbox
-        self.tools = [FieldCalculator]
+        self.tools = [FieldCalculator, DeleteFeatures]
     
     
 class FieldCalculator(object):
@@ -381,7 +380,6 @@ class FieldCalculator(object):
 
         for featureclass in featureclasses:
             MU_database = os.path.dirname(arcpy.Describe(featureclass).catalogPath).replace("\mu_Geometry", "").replace("!delete!","")
-            print(MU_database)
             featureclass_name = arcpy.Describe(featureclass).name
             arcpy.AddMessage(featureclass)
 
@@ -451,4 +449,144 @@ class FieldCalculator(object):
                             edit.stopOperation()
                             edit.stopEditing(True)
         return
-        
+
+class DeleteFeatures(object):
+    def __init__(self):
+        """Define the tool (tool name is the name of the class)."""
+        self.label = "Delete Features"
+        self.description = "Delete Features"
+        self.canRunInBackground = False
+
+    def getParameterInfo(self):
+        #Define parameter definitions
+        featureclass = arcpy.Parameter(
+            displayName="Feature Class",
+            name="featureclass",
+            datatype="GPFeatureLayer",
+            parameterType="Required",
+            multiValue = "True",
+            direction="Input")
+
+        # Combine all parameters
+        params = [featureclass]
+
+        return params
+
+    def isLicensed(self):
+        return True
+
+
+    def updateParameters(self, parameters):
+
+        # --------------------------------------------------------------
+        # GET FEATURE CLASS
+        # --------------------------------------------------------------
+
+        if not parameters[0].Value:
+            if arcgis_pro:
+                # Reference the active map in the current project
+                aprx = arcpymapping.ArcGISProject("CURRENT")
+                map_view = aprx.activeMap
+
+                if not parameters[0].value:
+                    layers = []
+
+                    for layer in map_view.listLayers():
+                        try:
+                            if layer.getSelectionSet():
+                                layers.append(layer.longName)
+                        except:
+                            pass
+
+                    parameters[0].value = "; ".join(layers)
+
+            else:
+                mxd = arcpy.mapping.MapDocument("CURRENT")
+
+                featureclasses = [
+                    lyr.longName
+                    for lyr in arcpy.mapping.ListLayers(mxd)
+                    if lyr.getSelectionSet()
+                       and "muid" in [
+                           field.name.lower()
+                           for field in arcpy.ListFields(lyr)
+                       ]
+                ]
+
+                if featureclasses:
+                    parameters[0].value = "; ".join(featureclasses)
+
+
+    def updateMessages(self, parameters):
+        return
+
+    def execute(self, parameters, messages):
+        def ask_delete_catchcon(count, featureclass_name):
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            try:
+                return messagebox.askyesno(
+                    "Delete from msm_CatchCon?",
+                    f"{featureclass_name}: also delete {count} feature(s) from msm_CatchCon "
+                    f"(matching catchid = MUID of the deleted catchments)?",
+                    parent=root,
+                )
+            finally:
+                root.destroy()
+
+        def count_catchcon(conn, table, muids, chunk=500):
+            total = 0
+            for i in range(0, len(muids), chunk):
+                part = muids[i:i + chunk]
+                placeholders = ",".join("?" * len(part))
+                total += conn.execute(
+                    f'SELECT COUNT(*) FROM "{table}" WHERE catchid IN ({placeholders})', part
+                ).fetchone()[0]
+            return total
+
+        featureclasses = parameters[0].Values
+
+        for featureclass in featureclasses:
+            selection = [row[0] for row in arcpy.da.SearchCursor(featureclass, ["MUID"])]
+
+            desc = arcpy.Describe(featureclass)
+            MU_database = (
+                os.path.dirname(desc.catalogPath)
+                .replace(r"\mu_Geometry", "")
+                .replace("!delete!", "")
+            )
+            featureclass_name = desc.name.replace("main.", "")
+            total_count = int(arcpy.management.GetCount(os.path.join(MU_database, featureclass_name))[0])
+            if len(selection) == total_count:
+                arcpy.AddWarning(f"No selection in {desc.name}. Skipping.")
+                continue
+
+            # --- Optional: msm_CatchCon handling -------------------------------------
+            delete_catchcon = False
+            catchcon_name = None
+
+            has_aimparea = any(f.name.lower() == "modelaimparea" for f in arcpy.ListFields(featureclass))
+            if has_aimparea:
+                catchcon_path = re.sub("msm_Catchment", "msm_CatchCon", desc.catalogPath, flags=re.IGNORECASE)
+                if catchcon_path != desc.catalogPath and arcpy.Exists(catchcon_path):
+                    catchcon_name = re.sub("msm_Catchment", "msm_CatchCon", featureclass_name, flags=re.IGNORECASE)
+                    with sqlite3.connect(MU_database) as conn:
+                        n_catchcon = count_catchcon(conn, catchcon_name, selection)
+                    if n_catchcon > 0:
+                        delete_catchcon = ask_delete_catchcon(n_catchcon, desc.name)
+                    else:
+                        arcpy.AddMessage(f"No matching features in {catchcon_name} for {desc.name}.")
+
+            # --- Deletion -------------------------------------------------------------
+            with sqlite3.connect(MU_database) as conn:
+                conn.executemany(
+                    f'DELETE FROM "{featureclass_name}" WHERE MUID = ?',
+                    [(muid,) for muid in selection],
+                )
+                if delete_catchcon:
+                    conn.executemany(
+                        f'DELETE FROM "{catchcon_name}" WHERE catchid = ?',
+                        [(muid,) for muid in selection],
+                    )
+                    arcpy.AddMessage(f"Deleted matching features from {catchcon_name}.")

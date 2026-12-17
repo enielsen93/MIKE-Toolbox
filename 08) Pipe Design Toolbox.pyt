@@ -1634,6 +1634,7 @@ class CopyDiameter(object):
                     tree = cKDTree(np.array(ckdtree_coords))
 
                 for MUID, target_coord in arcpy.da.SearchCursor(arcpy.Describe(target_feature_layer).catalogPath, ["MUID", "SHAPE@XY"], target_where_clause):
+                    match = None
                     if match_by.lower() == "FROMNODE-TONODE".lower():
                         if MUID in target_network.links:
                             muid_field_i = [i for i, field in enumerate(fields) if field.lower() == "muid"][0]
@@ -3067,7 +3068,19 @@ class DrawLongitudinalProfiles(object):
             category="Compare profile with other databases",
             parameterType="Optional",
             direction="Input")
-        parameters = [pipe_layer, result_files, draw_map, pdf_output, overwrite_or_append, backup_tempfile, zoom_level, reference_scale, figure_size, font_size, elements_to_display, trace_through, comparison_databases]
+
+
+        rank_long_term_statistics = arcpy.Parameter(
+                displayName="Rank of event to show for Long-Term Statistics",
+                name="rank_long_term_statistics",
+                datatype="GPLong",
+                parameterType="Optional",
+                direction="Input",
+                category="Long Term Statistics"
+            )
+
+        rank_long_term_statistics.value = 0
+        parameters = [pipe_layer, result_files, draw_map, pdf_output, overwrite_or_append, backup_tempfile, zoom_level, reference_scale, figure_size, font_size, elements_to_display, trace_through, comparison_databases, rank_long_term_statistics]
         return parameters
 
     def isLicensed(self):
@@ -3186,114 +3199,138 @@ class DrawLongitudinalProfiles(object):
         return
 
     def execute(self, parameters, messages):
+        import gc
+        import math
         import os
-        import sqlite3
-        import pandas as pd
+        import shutil
+        import tempfile
+        import time
+        from contextlib import contextmanager
+        from types import SimpleNamespace
+
         import numpy as np
-        libs = import_or_install(["networkx"])
-        nx = libs["networkx"]
-#         import networkx as nx
+        import pandas as pd
         import matplotlib
         matplotlib.use("TkAgg")
+        import matplotlib.image as mpimg
         import matplotlib.pyplot as plt
+        from matplotlib import transforms
         from matplotlib.backends.backend_pdf import PdfPages
         from matplotlib.patches import Rectangle
-        from matplotlib import transforms
-        from matplotlib.gridspec import GridSpec
-        import matplotlib.image as mpimg
-        import tempfile
+        from matplotlib.text import Text
+
+        nx = import_or_install(["networkx"])["networkx"]
+
+        # ------------------------------------------------------------------
+        # Parameters
+        # ------------------------------------------------------------------
+        def multi_value(parameter, lower=False):
+            text = parameter.ValueAsText
+            items = [s.replace("'", "") for s in text.split(";")] if text else []
+            return [s.lower() for s in items] if lower else items
 
         pipe_layers = parameters[0].Values
-        result_files = [f.replace("'", "") for f in parameters[1].ValueAsText.split(";")] if parameters[
-            1].ValueAsText else None
+        result_files = multi_value(parameters[1])
         draw_map = parameters[2].Value
         output_pdf = parameters[3].ValueAsText
         overwrite_or_append = parameters[4].Value
-
         backup_tempfile = parameters[5].Value
         zoom_level = parameters[6].Value
         reference_scale = parameters[7].Value
         figure_size = parameters[8].Value
         font_size = parameters[9].Value
-        elements_to_display = [f.replace("'", "").lower() for f in parameters[10].ValueAsText.split(";")] if parameters[
-            10].ValueAsText else None
-        trace_through = parameters[11]
-        if parameters[12].ValueAsText:
-            comparison_databases = [parameter.replace("'","") for parameter in parameters[12].ValueAsText.split(";")] if parameters[12].ValueAsText else []
-        else:
-            comparison_databases = []
+        elements_to_display = multi_value(parameters[10], lower=True)
+        trace_through = parameters[11].Value
+        comparison_databases = multi_value(parameters[12])
+        rank_long_term_statistics = parameters[13].Value
 
+        # ------------------------------------------------------------------
+        # ArcGIS / MIKE setup
+        # ------------------------------------------------------------------
         if arcgis_pro:
             if result_files:
-                libs = import_or_install(["mikeio1d"])
-                mikeio1d = libs["mikeio1d"]
-                #from mikeio1d.res1d import Res1D, QueryDataNode, QueryDataReach, QueryDataStructure
-                res1d = mikeio1d.res1d
+                res1d = import_or_install(["mikeio1d"])["mikeio1d"].res1d
                 Res1D = res1d.Res1D
                 QueryDataReach = res1d.QueryDataReach
 
-            # from shapely import wkb
             aprx = arcpy.mp.ArcGISProject("CURRENT")
             map_obj = aprx.activeMap
             view = aprx.activeView
             old_scale = map_obj.referenceScale
+            all_layers = map_obj.listLayers()
         else:
             mxd = arcpy.mapping.MapDocument("CURRENT")
-            df = arcpy.mapping.ListDataFrames(mxd)[0]
+            all_layers = arcpy.mapping.ListLayers(mxd)
 
+        # Remember each pipe layer's current selection so it can be restored
         selection_sets = {}
         pipe_layer_references = {}
         for pipe_layer in pipe_layers:
             longname = pipe_layer.longName if arcgis_pro else str(pipe_layer)
-            for lyr in (map_obj.listLayers() if arcgis_pro else arcpy.mapping.ListLayers(mxd)):
-                if lyr.name == pipe_layer.name and lyr.getSelectionSet():
+            for lyr in all_layers:
+                if lyr.name != pipe_layer.name:
+                    continue
+                selection = lyr.getSelectionSet()
+                if selection:
                     pipe_layer_references[longname] = lyr
+                    selection_sets[longname] = selection
                     break
-            try:
-                selection_sets[longname] = pipe_layer_references[longname].getSelectionSet()
-            except Exception as e:
-                arcpy.AddWarning(str(e))
+            else:
+                arcpy.AddWarning("No selection found on layer '{}'".format(pipe_layer.name))
 
         links_selected = []
         for pipe_layer in pipe_layers:
-            links_selected.extend([row[0] for row in arcpy.da.SearchCursor(pipe_layer, ["MUID"])])
+            with arcpy.da.SearchCursor(pipe_layer, ["MUID"]) as cursor:
+                links_selected.extend(row[0] for row in cursor)
 
-        # -----------------------
-        # User Inputs
-        # -----------------------
-        SQLITE_FILE = os.path.dirname(arcpy.Describe(pipe_layers[0]).catalogPath)
-        SQLITE_FILE = os.path.dirname(arcpy.Describe(pipe_layers[0]).catalogPath)
-        OUTPUT_PDF = output_pdf
+        # ------------------------------------------------------------------
+        # Helpers
+        # ------------------------------------------------------------------
+        last_log = [time.time()]
 
-        import time
+        def log_step(message):
+            now = time.time()
+            arcpy.AddMessage("{} (Elapsed: {:.2f} seconds)".format(message, now - last_log[0]))
+            last_log[0] = now
+            arcpy.SetProgressor("default", message)
 
-        class TimerLogger:
-            def __init__(self):
-                import time
-                self.time = time
-                self.last = self.time.time()
+        @contextmanager
+        def managed_res1d(*args, **kwargs):
+            res = Res1D(*args, **kwargs)
+            try:
+                yield res
+            finally:
+                for attr in ("reader", "data"):
+                    try:
+                        getattr(res, attr).Dispose()
+                    except Exception:
+                        pass
+                del res
+                gc.collect()
 
-            def log(self, msg):
-                now = self.time.time()
-                text = "{} (Elapsed: {:.2f} seconds)".format(msg, now - self.last)
-                self.last = now
-                arcpy.SetProgressor("default", msg)
+        def mike_network(layer, where=None):
+            """MIKE network for the database a layer lives in (used when from/to node fields are missing)."""
+            import mikegraph
+            database = os.path.dirname(arcpy.Describe(layer).catalogPath).replace("\\mu_Geometry", "")
+            if where:
+                return mikegraph.PipeNetwork(database, filter_sql_query=where)
+            return mikegraph.PipeNetwork(database)
 
-                return text
+        def node_field_names(fields):
+            for from_field, to_field in (("fromnodeid", "tonodeid"), ("fromnode", "tonode")):
+                if from_field in fields:
+                    return from_field, to_field
+            return "muid", "muid"      # fallback: nodes are found from geometry instead
 
-        tlog = TimerLogger()
+        def index_by_nodes(link_dict):
+            """{frozenset({node_a, node_b}): link}, first link wins."""
+            index = {}
+            for link in link_dict.values():
+                index.setdefault(frozenset((link.fromnodeid, link.tonodeid)), link)
+            return index
 
-        # -----------------------
-        # 1) Load Nodes & Links + Geoms
-        # -----------------------
-        arcpy.AddMessage(tlog.log("Loading Nodes & Links"))
-        node_table = os.path.join(SQLITE_FILE, "msm_Node")
-
-        # --- Data container classes ---
         class Link:
-            """Holds Link attributes and native geometry"""
-            def __init__(self, muid, fromnodeid, tonodeid,
-                         length, diameter, uplevel, dwlevel, geometry):
+            def __init__(self, muid, fromnodeid, tonodeid, length, diameter, uplevel, dwlevel, geometry):
                 self.muid = muid
                 self.fromnodeid = fromnodeid
                 self.tonodeid = tonodeid
@@ -3302,472 +3339,273 @@ class DrawLongitudinalProfiles(object):
                 self.uplevel = uplevel if uplevel != -99 else None
                 self.dwlevel = dwlevel if dwlevel != -99 else None
                 self.geometry = geometry
-                if False: # Deprecated - draw map without ArcGIS Pro
-                    self.shapely_geom = parse_wkb(geometry.WKB)
 
         class Node:
-            """Holds Node attributes and native geometry"""
             def __init__(self, muid, invertlevel, groundlevel, geometry):
                 self.muid = muid
                 self.invertlevel = invertlevel if invertlevel != -99 else None
                 self.groundlevel = groundlevel if groundlevel and groundlevel != -99 else self.invertlevel
                 self.geometry = geometry
-
                 self.critical_level = None
-                if False: # Deprecated - draw map without ArcGIS Pro
-                    self.shapely_geom = wkb.loads(bytes(geometry.WKB))
 
-        # Helper Function to close res1d
-        from contextlib import contextmanager
-        import gc
-        
+        # ------------------------------------------------------------------
+        # 1) Links
+        # ------------------------------------------------------------------
+        log_step("Loading Nodes & Links")
 
-        @contextmanager
-        def managed_res1d(*args, **kwargs):
-            res1d = None
-            try:
-                res1d = Res1D(*args, **kwargs)
-                yield res1d
-            finally:
-                if res1d is not None:
-                    try:
-                        res1d.reader.Dispose()
-                    except Exception:
-                        pass
+        database_dir = os.path.dirname(arcpy.Describe(pipe_layers[0]).catalogPath)
+        node_table = os.path.join(database_dir, "msm_Node")
 
-                    try:
-                        res1d.data.Dispose()
-                    except Exception:
-                        pass
-
-                    try:
-                        del res1d
-                    except Exception:
-                        pass
-
-                gc.collect()
-                # System.GC.Collect()
-                # System.GC.WaitForPendingFinalizers()
-
-        # -----------------------
-        # 1) Read Links
-        # -----------------------
-        # Build WHERE clause for selected links
-        link_placeholders = ",".join("'{}'".format(m) for m in links_selected)
-        link_where = "muid IN ({})".format(link_placeholders)
-
-        # Determine actual field names for 'from' and 'to' nodes (handles naming variations)
+        link_where = "muid IN ({})".format(",".join("'{}'".format(m) for m in links_selected))
         all_link_fields = [f.name.lower() for f in arcpy.ListFields(pipe_layers[0])]
-        if "fromnodeid" in all_link_fields:
-            fromnode_field = "fromnodeid"
-            tonode_field = "tonodeid"
-        elif "fromnode" in all_link_fields:
-            fromnode_field = "fromnode"
-            tonode_field = "tonode"
-        else: # Fallback! Will find fromnode and tonode based on geometry instead.
-            fromnode_field = "muid"
-            tonode_field = "muid"
-
-
-        # Fields to retrieve, including the SHAPE token
-        link_fields = [
-            "muid",
-            fromnode_field,
-            tonode_field,
-            "length" if "length" in all_link_fields else "SHAPE@LENGTH",
-            "diameter",
-            "UpLevel",
-            "DwLevel",
-            "SHAPE@",
-        ]
+        fromnode_field, tonode_field = node_field_names(all_link_fields)
+        has_database = "maxq" not in all_link_fields
 
         links = {}
-
-        has_database = True if "MaxQ".lower() not in all_link_fields else False #True if ".sqlite" in arcpy.Describe(pipe_layers[0]).catalogPath or ".mdb" in arcpy.Describe(pipe_layers[0]).catalogPath else False
-        # Use arcpy.da.SearchCursor to fetch rows and attach geometries
-
-        # If link_table is a database
-
         if has_database:
             for pipe_layer in pipe_layers:
-                if "msm_Weir".lower() in pipe_layer.dataSource.lower():
-                    with arcpy.da.SearchCursor(pipe_layer, ["muid", fromnode_field, "tonodefield", "SHAPE@LENGTH", "crestlevel", "SHAPE@"], link_where) as cursor:
-                        if fromnode_field == "muid": # fallback, generate fromnode and tonode based on geometry
-                            import mikegraph
-                            mike_urban_database = os.path.dirname(
-                                arcpy.Describe(pipe_layer).catalogPath).replace("\mu_Geometry", "")
-                            pipe_layer_network = mikegraph.PipeNetwork(mike_urban_database, filter_sql_query=link_where)
-                        for muid, frm, to, length, up, shape in cursor:
-                            if fromnode_field == "muid": # fallback, generate fromnode and tonode based on geometry
-                                link = pipe_layer_network.links[muid]
-                                frm, to = link.fromnode, link.tonode
-                            link = Link(
-                                muid=muid,
-                                fromnodeid=frm,
-                                tonodeid=to,
-                                diameter = None,
-                                length=length,
-                                uplevel=up,
-                                dwlevel=up,
-                                geometry=shape
-                            )
-                            links[muid] = link
+                source = pipe_layer.dataSource.lower()
+
+                if "msm_weir" in source:
+                    fields = ["muid", fromnode_field, tonode_field, "SHAPE@LENGTH", "crestlevel", "SHAPE@"]
+                    build = lambda muid, frm, to, length, crest, shape: Link(
+                        muid, frm, to, length, None, crest, crest, shape)
+                elif "msm_orifice" in source:
+                    fields = ["muid", fromnode_field, tonode_field, "SHAPE@LENGTH", "InvertLevel", "SHAPE@", "Height"]
+                    build = lambda muid, frm, to, length, invert, shape, height: Link(
+                        muid, frm, to, length, height, invert, invert, shape)
                 else:
-                    with arcpy.da.SearchCursor(pipe_layer, link_fields, link_where) as cursor:
-                        if fromnode_field == "muid": # fallback, generate fromnode and tonode based on geometry
-                            import mikegraph
-                            mike_urban_database = os.path.dirname(arcpy.Describe(pipe_layer).catalogPath).replace("\mu_Geometry","")
-                            pipe_layer_network = mikegraph.PipeNetwork(mike_urban_database, filter_sql_query = link_where)
-                        for muid, frm, to, length, diam, up, dw, shape in cursor:
-                            if fromnode_field == "muid": # fallback, generate fromnode and tonode based on geometry
-                                link = pipe_layer_network.links[muid]
-                                frm, to = link.fromnode, link.tonode
-                            link = Link(
-                                muid=muid,
-                                fromnodeid=frm,
-                                tonodeid=to,
-                                length=length,
-                                diameter=diam,
-                                uplevel=up,
-                                dwlevel=dw,
-                                geometry=shape,
-                            )
-                            link.length = link.length if link.length else shape.length
-                            links[muid] = link
-        else: # Read link data from res1d file
-            result_file = result_files[0]
+                    fields = ["muid", fromnode_field, tonode_field,
+                              "length" if "length" in all_link_fields else "SHAPE@LENGTH",
+                              "diameter", "UpLevel", "DwLevel", "SHAPE@", "TypeNo", "Height"]
+                    # typeno 3 = rectangular, draw with its height
+                    build = lambda muid, frm, to, length, diam, up, dw, shape, typeno, height: Link(
+                        muid, frm, to, length or shape.length, height if typeno == 3 else diam, up, dw, shape)
 
-            with managed_res1d(result_file) as res1d:
-                for reach in res1d.reaches.values():
-                    name = reach.name.replace("Weir:","").replace("Orifice:","")
+                network = mike_network(pipe_layer, link_where) if fromnode_field == "muid" else None
+                with arcpy.da.SearchCursor(pipe_layer, fields, link_where) as cursor:
+                    for muid, frm, to, *rest in cursor:
+                        if network is not None:
+                            frm, to = network.links[muid].fromnode, network.links[muid].tonode
+                        links[muid] = build(muid, frm, to, *rest)
+        else:   # read link data from the res1d file
+            with managed_res1d(result_files[0]) as res:
+                for reach in res.reaches.values():
+                    name = reach.name.replace("Weir:", "").replace("Orifice:", "")
                     if name in links_selected:
-                        link = Link(
-                            muid = name,
-                            fromnodeid = reach.start_node,
-                            tonodeid = reach.end_node,
-                            length = reach.length,
-                            diameter = reach.height,
-                            uplevel = reach.gridpoints[0].bottom_level,
-                            dwlevel = reach.gridpoints[-1].bottom_level,
-                            geometry = arcpy.Polyline(arcpy.Array([arcpy.Point(gridpoint.xcoord, gridpoint.ycoord) for gridpoint in reach.gridpoints]))
+                        links[reach.name] = Link(
+                            muid=name,
+                            fromnodeid=reach.start_node,
+                            tonodeid=reach.end_node,
+                            length=reach.length,
+                            diameter=reach.height,
+                            uplevel=reach.gridpoints[0].bottom_level,
+                            dwlevel=reach.gridpoints[-1].bottom_level,
+                            geometry=arcpy.Polyline(arcpy.Array(
+                                [arcpy.Point(gp.xcoord, gp.ycoord) for gp in reach.gridpoints]))
                         )
-                        links[reach.name] = link
 
-
-        # -----------------------
-        # 2) Read Nodes
-        # -----------------------
-        # Extract unique node IDs from loaded links
+        # ------------------------------------------------------------------
+        # 2) Nodes
+        # ------------------------------------------------------------------
         node_ids = {link.fromnodeid for link in links.values()} | {link.tonodeid for link in links.values()}
-
-        # Build WHERE clause for selected nodes
-        node_placeholders = ",".join("'{}'".format(nid) for nid in node_ids)
-        node_where = "muid IN ({})".format(node_placeholders)
-
-        # Fields to retrieve, including the SHAPE token
-        node_fields = [
-            "muid",
-            "invertlevel",
-            "groundlevel",
-            "SHAPE@",
-            "CriticalLevel"
-        ]
+        node_where = "muid IN ({})".format(",".join("'{}'".format(n) for n in node_ids))
 
         nodes = {}
-        # Use arcpy.da.SearchCursor to fetch node rows and attach geometries
         if has_database:
+            node_fields = ["muid", "invertlevel", "groundlevel", "SHAPE@", "CriticalLevel"]
             with arcpy.da.SearchCursor(node_table, node_fields, node_where) as cursor:
                 for muid, invertlevel, groundlevel, shape, criticallevel in cursor:
-                    node = Node(
-                        muid=muid,
-                        invertlevel=invertlevel,
-                        groundlevel=groundlevel if groundlevel else invertlevel,
-                        geometry=shape
-                    )
+                    node = Node(muid, invertlevel, groundlevel, shape)
                     if criticallevel:
                         node.critical_level = criticallevel
                     nodes[muid] = node
-        else:  # Read link data from res1d file
-            result_file = result_files[0]
-            arcpy.AddMessage("BOB")
-            with managed_res1d(result_file) as res1d:
-                for node in res1d.nodes.values():
+        else:
+            with managed_res1d(result_files[0]) as res:
+                for node in res.nodes.values():
                     if node.id in node_ids:
-                        manhole = Node(
+                        nodes[node.id] = Node(
                             muid=node.id,
-                            invertlevel = node.bottom_level,
-                            groundlevel = node.ground_level,
-                            geometry = arcpy.PointGeometry(arcpy.Point(node.xcoord, node.ycoord))
+                            invertlevel=node.bottom_level,
+                            groundlevel=node.ground_level,
+                            geometry=arcpy.PointGeometry(arcpy.Point(node.xcoord, node.ycoord))
                         )
-                        nodes[node.id] = manhole
 
-        # set uplevel and dwlevle to invert level of manhole is isinf (res1d)
+        # res1d gives inf for levels that follow the manhole invert
         for link in links.values():
             if link.uplevel and math.isinf(link.uplevel):
                 link.uplevel = nodes[link.fromnodeid].invertlevel
             if link.dwlevel and math.isinf(link.dwlevel):
                 link.dwlevel = nodes[link.tonodeid].invertlevel
 
-        class ComparisonDatabase:
-            def __init__(self):
-                self.links = {}
-                self.nodes = {}
+        link_between = index_by_nodes(links)
 
-        comparison_databases_data = {}
-
+        # ------------------------------------------------------------------
+        # Comparison databases
+        # ------------------------------------------------------------------
+        comparison_data = {}
         for comparison_database in comparison_databases:
             arcpy.AddMessage(comparison_database)
-
-            comparison_databases_data[comparison_database] = ComparisonDatabase()
-
-            # ------------------------------------------------------------------
-            # Find node layer
-            # ------------------------------------------------------------------
-            node_layer = None
+            data = comparison_data[comparison_database] = SimpleNamespace(links={}, nodes={}, link_between={})
 
             msm_node = os.path.join(comparison_database, "msm_Node")
-            if arcpy.Exists(msm_node):
-                node_layer = msm_node
-            else:
-                arcpy.AddWarning(
-                    "msm_Node does not exist in {}. Using nodes from the main database."
-                    .format(comparison_database)
-                )
+            node_layer = msm_node if arcpy.Exists(msm_node) else None
+            if node_layer is None:
+                arcpy.AddWarning("msm_Node does not exist in {}. Using nodes from the main database."
+                                 .format(comparison_database))
+                data.nodes.update(nodes)
 
-                # Copy the nodes from the main database
-                comparison_databases_data[comparison_database].nodes.update(nodes)
-
-            # ------------------------------------------------------------------
-            # Find link layer
-            # ------------------------------------------------------------------
-            pipe_layer = None
-
-            msm_link = os.path.join(comparison_database, "msm_Link")
-            pipe_dimensions = os.path.join(comparison_database, "Pipe_Dimensions")
-
-            if arcpy.Exists(msm_link):
-                pipe_layer = msm_link
-            elif arcpy.Exists(pipe_dimensions):
-                pipe_layer = pipe_dimensions
-            else:
-                arcpy.AddWarning(
-                    "Neither msm_Link nor Pipe_Dimensions exists in {}."
-                    .format(comparison_database)
-                )
+            link_layer = next((p for p in (os.path.join(comparison_database, "msm_Link"),
+                                           os.path.join(comparison_database, "Pipe_Dimensions"))
+                               if arcpy.Exists(p)), None)
+            if link_layer is None:
+                arcpy.AddWarning("Neither msm_Link nor Pipe_Dimensions exists in {}.".format(comparison_database))
                 continue
 
-            # ------------------------------------------------------------------
-            # Determine node fields in link table
-            # ------------------------------------------------------------------
-            all_link_fields = [
-                f.name.lower()
-                for f in arcpy.ListFields(pipe_layer)
-            ]
+            fields_here = [f.name.lower() for f in arcpy.ListFields(link_layer)]
+            from_field, to_field = node_field_names(fields_here)
+            fields = ["muid", from_field, to_field,
+                      "length" if "length" in fields_here else "SHAPE@LENGTH",
+                      "diameter",
+                      "UpLevel" if "uplevel" in fields_here else "muid",
+                      "DwLevel" if "dwlevel" in fields_here else "muid",
+                      "SHAPE@"]
 
-            if "fromnodeid" in all_link_fields:
-                fromnode_field = "fromnodeid"
-                tonode_field = "tonodeid"
+            network = None
+            if from_field == "muid":
+                # nodes from this database if it has any, otherwise from the main one
+                network = mike_network(link_layer if node_layer else pipe_layers[0])
 
-            elif "fromnode" in all_link_fields:
-                fromnode_field = "fromnode"
-                tonode_field = "tonode"
+            def numeric_or_none(value):
+                return value if isinstance(value, (int, float)) else None
 
-            else:
-                # Fallback: determine nodes from geometry using mikegraph
-                fromnode_field = "muid"
-                tonode_field = "muid"
-
-            # ------------------------------------------------------------------
-            # Determine fields available in link table
-            # ------------------------------------------------------------------
-            link_fields = [
-                "muid",
-                fromnode_field,
-                tonode_field,
-                "length" if "length" in all_link_fields else "SHAPE@LENGTH",
-                "diameter",
-                "UpLevel" if "uplevel" in all_link_fields else "muid",
-                "DwLevel" if "dwlevel" in all_link_fields else "muid",
-                "SHAPE@",
-            ]
-
-            # ------------------------------------------------------------------
-            # Read links
-            # ------------------------------------------------------------------
-            with arcpy.da.SearchCursor(pipe_layer, link_fields) as cursor:
-
-                if fromnode_field == "muid":
-                    import mikegraph
-
-                    mike_urban_database = os.path.dirname(
-                        arcpy.Describe(pipe_layer).catalogPath
-                    ).replace("\mu_Geometry", "")
-                    if node_layer is not None:
-                        pipe_layer_network = mikegraph.PipeNetwork(
-                            mike_urban_database
-                        )
-                    else:
-                        # Fallback if node_layer is None. Use network from source db
-                        try:
-                            pipe_layer_network
-                        except NameError:
-                            import mikegraph
-
-                            mike_urban_database = os.path.dirname(
-                                arcpy.Describe(pipe_layers[0]).catalogPath
-                            ).replace("\\mu_Geometry", "")
-
-                            pipe_layer_network = mikegraph.PipeNetwork(
-                                mike_urban_database)
-
+            with arcpy.da.SearchCursor(link_layer, fields) as cursor:
                 for muid, frm, to, length, diam, up, dw, shape in cursor:
-                    if fromnode_field == "muid":
-                        link = pipe_layer_network.links[muid]
-                        frm = link.fromnode
-                        to = link.tonode
+                    if network is not None:
+                        frm, to = network.links[muid].fromnode, network.links[muid].tonode
+                    data.links[muid] = Link(muid, frm, to, length or shape.length, diam,
+                                            numeric_or_none(up), numeric_or_none(dw), shape)
+            data.link_between = index_by_nodes(data.links)
 
-                    link = Link(
-                        muid=muid,
-                        fromnodeid=frm,
-                        tonodeid=to,
-                        length=length,
-                        diameter=diam,
-                        uplevel=up if isinstance(up, (int, float)) else None,
-                        dwlevel=up if isinstance(dw, (int, float)) else None,
-                        geometry=shape,
-                    )
-
-                    link.length = (
-                        link.length
-                        if link.length
-                        else shape.length
-                    )
-
-                    comparison_databases_data[
-                        comparison_database
-                    ].links[muid] = link
-
-            # ------------------------------------------------------------------
-            # Read nodes if msm_Node exists
-            # ------------------------------------------------------------------
             if node_layer is not None:
-                with arcpy.da.SearchCursor(
-                        node_layer,
-                        ["MUID", "invertlevel"]
-                ) as cursor:
-
+                with arcpy.da.SearchCursor(node_layer, ["MUID", "invertlevel"]) as cursor:
                     for muid, invertlevel in cursor:
-                        comparison_databases_data[
-                            comparison_database
-                        ].nodes[muid] = Node(
-                            muid,
-                            invertlevel,
-                            None,
-                            None
-                        )
-            else:
-                comparison_databases_data[comparison_database].nodes = nodes
-                arcpy.AddMessage("Did not find msm_Node in Comparison Database. Using msm_Node from Pipe Feature Layer")
+                        data.nodes[muid] = Node(muid, invertlevel, None, None)
 
-        # Log results
         arcpy.AddMessage("Loaded {} links and {} nodes".format(len(links), len(nodes)))
 
-        # -----------------------
-        # 2) Read Scenarios
-        # -----------------------
-        arcpy.AddMessage(tlog.log("Reading Result Files"))
+        # ------------------------------------------------------------------
+        # 3) Scenarios (result files)
+        # ------------------------------------------------------------------
+        log_step("Reading Result Files")
         scenarios = []
 
-        class Scenario:
-            def __init__(self, name, filepath):
-                self.name = name
-                self.filepath = filepath
-                self.data = []
-
         if result_files and arcgis_pro:
-            class Pipe:
-                def __init__(self, muid, start_node, end_node):
-                    self.muid = muid
-                    self.start_node = start_node
-                    self.end_node = end_node
-                    self.water_level_start = None
-                    self.water_level_end = None
+            exclude_errors = True   # skip WaterLevelMaximum values from known erroneous dates - DISABLE THIS when not needed
+            import tkinter as tk
+            from tkinter import messagebox
+            exclude_dates = pd.to_datetime(["2019-10-12", "2019-10-13", '2023-02-17', '2023-02-03', '2023-07-12', '2023-08-27', '2024-02-06', '2023-07-03', '2017-08-17', '2017-02-23']).date
+
+            root = tk.Tk()
+            root.withdraw()
+
+            messagebox.showinfo(
+                "Excluded dates",
+                "The following dates are excluded:\n\n" +
+                "\n".join(date.strftime("%Y-%m-%d") for date in exclude_dates)
+            )
+
+            root.destroy()
+            # Scenario labels, computed once for all files: the file name
+            # (tidied), with parent folders added only for files whose
+            # labels would otherwise be identical.
+            parts = {}
+            for rf in result_files:
+                *folders, base = os.path.normpath(rf).split(os.sep)
+                stem = os.path.splitext(base)[0]
+                label = stem
+                for junk in ("Base", "Result_file", "Default_Network_HD"):
+                    label = label.replace(junk, "")
+                parts[rf] = [p.replace(" - Result Files", "") for p in folders] + [label or stem]
+
+            depth = dict.fromkeys(result_files, 1)
+            while True:
+                tags = {rf: "/".join(parts[rf][-depth[rf]:]) for rf in result_files}
+                clash = [rf for rf in result_files
+                         if list(tags.values()).count(tags[rf]) > 1 and depth[rf] < len(parts[rf])]
+                if not clash:
+                    break
+                for rf in clash:
+                    depth[rf] += 1
 
             for f in result_files:
-                name = os.path.basename(os.path.splitext(f)[0]).replace("Base","").replace("Result_file","").replace("Default_Network_HD","")
-                scenario = Scenario(name, f)
-                res1d_temp = None
+                scenario = SimpleNamespace(name=tags[f], filepath=f, data=[])
 
-                with(managed_res1d(
-                    f,
-                    time=[0, 0],
-                    nodes=[""],
-                    reaches=links_selected,
-                    catchments=[""],
-                    quantities=[],
-                    derived_quantities=[]
-                ) as res1d_temp):
-                    res1d_reaches = res1d_temp.network.reaches
-
+                # Map selected links to the reach names used in this result file
+                with managed_res1d(f, time=[0, 0], nodes=[""], reaches=links_selected,
+                                   catchments=[""], quantities=[], derived_quantities=[]) as res_temp:
+                    res1d_reaches = res_temp.network.reaches
                     links_fixed = links_selected.copy()
+                    for link_i, muid in enumerate(links_selected):
+                        if muid in res1d_reaches:
+                            continue
+                        try:
+                            match = next((reach for reach in res1d_reaches.values()
+                                          if links[muid].fromnodeid == reach.start_node
+                                          and links[muid].tonodeid == reach.end_node), None)
+                            if match:
+                                links_fixed[link_i] = match.name
+                        except Exception:
+                            pass
 
-                    fix_links = True
-                    if fix_links:
-                        for link_i, muid in enumerate(links_selected):
-                            if muid not in res1d_reaches:
-                                try:
-                                    new_link = [
-                                        reach for reach in res1d_reaches.values()
-                                        if links[muid].fromnodeid == reach.start_node
-                                           and links[muid].tonodeid == reach.end_node
-                                    ]
+                with managed_res1d(f, reaches=links_fixed) as res:
+                    arcpy.AddMessage(res.quantities)
+                    has_max = any(q.lower() == "waterlevelmaximum" for q in res.quantities)
 
-                                    if new_link:
-                                        links_fixed[link_i] = new_link[0].name
-
-                                except Exception:
-                                    pass
-
-                arcpy.AddMessage("BOB")
-                with managed_res1d(f, reaches = links_fixed) as res1d:
                     for pipe_i, pipe in enumerate(links_fixed):
-                        if pipe in res1d.reaches:
-                            try:
-                                queries = [QueryDataReach("WaterLevel", pipe, 0),
-                                           QueryDataReach("WaterLevel", pipe, res1d.reaches[pipe].length)]
+                        if pipe not in res.reaches:
+                            continue
+                        try:
+                            reach = res.reaches[pipe]
+                            ends = (0, reach.length)       # upstream and downstream end
 
-                                query_result = res1d.read(queries).max()
-                                pipe_result = Pipe(links_selected[pipe_i], res1d.reaches[pipe].start_node, res1d.reaches[pipe].end_node)
+                            if has_max:
+                                result_df = res.read([QueryDataReach("WaterLevelMaximum", pipe, c) for c in ends])
+                                if exclude_errors:
+                                    max_times = res.read(
+                                        [QueryDataReach("WaterLevelMaximumTime", pipe, c) for c in ends])
+                                    bad = max_times.apply(
+                                        lambda col: pd.to_datetime(col).dt.date.isin(exclude_dates)).any(axis=1)
+                                    result_df = result_df.loc[max_times.index[~bad]]
+                                result = result_df.iloc[int(rank_long_term_statistics)]
+                            else:
+                                result = res.read([QueryDataReach("WaterLevel", pipe, c) for c in ends]).max()
 
-                                pipe_result.water_level_start = query_result.iloc[0]
-                                pipe_result.water_level_end = query_result.iloc[1]
-                                scenario.data.append(pipe_result)
-                            except Exception as e:
-                                pass
-                    scenarios.append(scenario)
+                            scenario.data.append(SimpleNamespace(
+                                muid=links_selected[pipe_i],
+                                start_node=reach.start_node,
+                                end_node=reach.end_node,
+                                water_level_start=result.iloc[0],
+                                water_level_end=result.iloc[1],
+                            ))
+                        except Exception as e:
+                            arcpy.AddWarning(str(e))
 
+                scenarios.append(scenario)
 
-        arcpy.AddMessage(tlog.log("Graphing"))
-        # -----------------------
-        # 3) Graph & Paths
-        # -----------------------
-        libs = import_or_install(["networkx"])
-        nx = libs["networkx"]
+        # ------------------------------------------------------------------
+        # 4) Graph & paths
+        # ------------------------------------------------------------------
+        log_step("Graphing")
         G = nx.DiGraph()
-        for link in links.values():
-            G.add_edge(link.fromnodeid, link.tonodeid)
+        G.add_edges_from((link.fromnodeid, link.tonodeid) for link in links.values())
 
-        if trace_through.Value: # use eulerian path
+        if trace_through:   # eulerian path
             H = G.to_undirected()
             if not nx.has_eulerian_path(H):
                 raise Exception("Graph is not Eulerian")
-
             edge_path = list(nx.eulerian_path(H))
-
-            # convert edges → node path
-            path = [edge_path[0][0]] + [v for u, v in edge_path]
-
-            paths = [path]
+            paths = [[edge_path[0][0]] + [v for _, v in edge_path]]
         else:
             sources = [n for n, d in G.in_degree() if d == 0]
             sinks = [n for n, d in G.out_degree() if d == 0]
@@ -3778,416 +3616,261 @@ class DrawLongitudinalProfiles(object):
                         if p not in paths:
                             paths.append(p)
 
-        arcpy.AddMessage(tlog.log("Plotting"))
-        # 
-        # if False: # Deprecated - draw map without ArcGIS Pro
-        #     import geopandas as gpd
-        #     # Creating Geoseries
-        #     import contextily as ctx
-        # 
-        #     origin_CRS = "EPSG:32632"
-        #     webmercator_crs = "EPSG:3857"
-        # 
-        #     links_geoseries = gpd.GeoSeries([link.shapely_geom for link in links.values()], crs = origin_CRS).to_crs(webmercator_crs)
-        # nodes_geoseries = gpd.GeoSeries([node.shapely_geom for node in nodes.values()], crs = origin_CRS).to_crs(webmercator_crs)
-
-        # -----------------------
-        # 4) Plot & Save
-        # -----------------------
-        plt.rcParams['pdf.fonttype'] = 42
+        # ------------------------------------------------------------------
+        # 5) Plot & save
+        # ------------------------------------------------------------------
+        log_step("Plotting")
+        plt.rcParams["pdf.fonttype"] = 42
         if font_size:
-            plt.rcParams['font.size'] = font_size
+            plt.rcParams["font.size"] = font_size
+        text_size = font_size or 8
 
         pdf = None
         if output_pdf and "pdf" in output_pdf.lower():
-            tmp_pdf = tempfile.NamedTemporaryFile(suffix='.pdf', delete=False)
+            tmp_pdf = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
             pdf = PdfPages(tmp_pdf)
 
         if draw_map:
             map_obj.referenceScale = reference_scale
 
-        arcpy.AddMessage(tlog.log("Plotting"))
+        figsize = None
+        if figure_size and "x" in figure_size:
+            figsize = [float(x.lower().replace("cm", "").strip()) / 2.54 for x in figure_size.split("x")]
+
+        cmap = plt.get_cmap("tab10" if arcgis_pro else "Set1")
+        manhole_width = 2
+        image_formats = {".png": dict(format="png", transparent=True),
+                         ".svg": dict(format="svg", transparent=True),
+                         ".jpg": dict(format="jpg")}
+        output_root, output_ext = os.path.splitext(output_pdf) if output_pdf else ("", "")
+        output_ext = output_ext.lower()
+
+        # water levels per scenario: {(start_node, end_node): (start, end)}
+        scenario_levels = []
+        for scenario in scenarios:
+            levels = {}
+            for pipe in scenario.data:
+                levels.setdefault((pipe.start_node, pipe.end_node), (pipe.water_level_start, pipe.water_level_end))
+            scenario_levels.append(levels)
+
         arcpy.SetProgressor("step", "Plotting...", 0, len(paths), 1)
-        # with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as tmp_pdf:
-        #     with PdfPages(tmp_pdf) as pdf:
+        legend = None
+
         for path_i, path in enumerate(paths):
             arcpy.SetProgressorLabel("Plotting Path %s-%s (%d of %d)" % (path[0], path[-1], path_i + 1, len(paths)))
             arcpy.SetProgressorPosition(path_i)
 
-            # Calculate Chainage
+            edges = list(zip(path, path[1:]))
             chainage = [0.0]
-            for fromnodeid, tonodeid in zip(path, path[1:]):
-                link = [link for link in links.values() if link.fromnodeid in (fromnodeid, tonodeid) and link.tonodeid in (fromnodeid, tonodeid)][0]
+            for a, b in edges:
+                chainage.append(chainage[-1] + link_between[frozenset((a, b))].length)
+            x_max = np.ceil(chainage[-1] / 50) * 50
 
-                chainage.append(chainage[-1] + link.length)
+            groundlevels = [nodes[m].groundlevel for m in path]
+            invertlevels = [nodes[m].invertlevel for m in path]
+            criticallevels = [nodes[m].critical_level for m in path]
 
-            groundlevels = [nodes[muid].groundlevel for muid in path]
-            invertlevels = [nodes[muid].invertlevel for muid in path]
-            criticallevels = [nodes[muid].critical_level for muid in path]
-
-            # Set up Figures
-            if figure_size and "x" in figure_size:
-                figsize = [float(x.lower().replace("cm", "").strip()) / 2.54 for x in figure_size.split("x")]
+            # ---- figure
+            plt.style.use("default")
+            figure_width = max(8, 8 + 0.5 * (chainage[-1] / 30 - 2) + (5 if draw_map else 0))
+            if draw_map:
+                fig = plt.figure(figsize=figsize or (figure_width, 5))
             else:
-                figsize = None
-
-            plt.style.use('default')
+                fig, ax_plot = plt.subplots(figsize=figsize or (figure_width, 5), dpi=300)
+            try:
+                fig.set_constrained_layout(True)
+            except Exception:
+                plt.tight_layout()
 
             if draw_map:
-                figure_width = max(8, 8 + 0.5 * (chainage[-1]/30 - 2) + 5)
-
-                map_width = 5
-                # 1 row, 2 columns → constrained_layout manages spacing
-                fig = plt.figure(figsize=figsize if figsize else (figure_width, 5))
-                try:
-                    fig.set_constrained_layout(True)
-                except:
-                    plt.tight_layout()
-                if figsize:
-                    gs = fig.add_gridspec(1, 2, width_ratios=[figsize[0]/3*2, figsize[0]/3*1])
-                else:
-                    gs = fig.add_gridspec(1, 2, width_ratios=[figure_width - 5, map_width])
-
+                widths = [figsize[0] / 3 * 2, figsize[0] / 3] if figsize else [figure_width - 5, 5]
+                gs = fig.add_gridspec(1, 2, width_ratios=widths)
                 ax_plot = fig.add_subplot(gs[0, 0])
                 ax_map = fig.add_subplot(gs[0, 1])
-                try:
-                    ax_plot.set_facecolor('white')  # axes background
-                    fig.patch.set_facecolor('white')  # figure background
-                except Exception as e:
-                    arcpy.AddWarning(e.message)
             else:
-                figure_width = max(8, 8 + 0.5 * (chainage[-1] / 30 - 2))
-
-                fig, ax_plot = plt.subplots(figsize=figsize if figsize else (figure_width, 5), dpi=300,)
-                try:
-                    fig.set_constrained_layout(True)
-                except:
-                    plt.tight_layout()
                 fig.subplots_adjust(left=0.02, right=0.98, top=0.95, bottom=0.09)
                 ax_map = None
-                try:
-                    ax_plot.set_facecolor('white')  # axes background
-                    fig.patch.set_facecolor('white')  # figure background
-                except Exception as e:
-                    arcpy.AddWarning(e.message)
+            ax_plot.set_facecolor("white")
+            fig.patch.set_facecolor("white")
 
-            manhole_width = 2
+            # ---- pipes (main database in black, comparison databases in red)
+            label_transform = transforms.blended_transform_factory(ax_plot.transData, ax_plot.transAxes)
+            for i, (a, b) in enumerate(edges):
+                x0 = chainage[i] + manhole_width / 2
+                x1 = chainage[i + 1] - manhole_width / 2
+                key = frozenset((a, b))
+                link = link_between[key]
 
-            # Draw pipes
-            for fromnodeid, tonodeid in zip(path, path[1:]):
-                i = path.index(fromnodeid)
-                chainage_0, chainage_1 = chainage[i], chainage[i + 1]
-                chainage_0_adj, chainage_1_adj = chainage_0 + manhole_width/2, chainage_1 - manhole_width/2
-                link = [link for link in links.values() if link.fromnodeid in (fromnodeid, tonodeid) and link.tonodeid in (fromnodeid, tonodeid)][0]
+                variants = [(link, nodes, "k-", 1.0)]
+                variants += [(c.link_between.get(key), c.nodes, "r-", 0.5) for c in comparison_data.values()]
+                for v_link, v_nodes, style, alpha in variants:
+                    if v_link is None:
+                        continue
+                    uplevel = v_link.uplevel or v_nodes[a].invertlevel
+                    dwlevel = v_link.dwlevel or v_nodes[b].invertlevel
+                    if x0 and x1 and uplevel and dwlevel and v_link.diameter:
+                        for offset in (0, v_link.diameter):
+                            ax_plot.plot([x0, x1], [uplevel + offset, dwlevel + offset], style, lw=1, alpha=alpha)
 
-                # get uplevel, fallback to upstream node invert
-                uplevel = link.uplevel if link.uplevel else nodes[fromnodeid].invertlevel
-
-                # get dwlevel, fallback to downstream node invert
-                dwlevel = link.dwlevel if link.dwlevel else nodes[tonodeid].invertlevel
-
-                # diameter = link.diameter*1000 if link.diameter else 0 # mm
-
-                if chainage_0_adj and chainage_1_adj and dwlevel and uplevel and link.diameter:
-                    ax_plot.plot([chainage_0_adj, chainage_1_adj], [uplevel, dwlevel], 'k-', lw=1)
-                    ax_plot.plot([chainage_0_adj, chainage_1_adj], [uplevel+link.diameter, dwlevel+link.diameter], 'k-', lw=1)
-
-
-                # diameter label at bottom of main axes
-                mid = 0.5 * (chainage_0_adj + chainage_1_adj)
-                transformer = transforms.blended_transform_factory(ax_plot.transData, ax_plot.transAxes)
                 if "diameter" in elements_to_display and link.diameter and not np.isnan(link.diameter):
-                    ax_plot.text(mid, 0, u'ø{}'.format(int(link.diameter*1e3)) if arcgis_pro else u'\u00F8{}'.format(int(link.diameter*1e3)),
-                        transform=transformer,
-                        ha='center', va='bottom', fontsize=font_size or 8)
+                    ax_plot.text(0.5 * (x0 + x1), 0, u"\u00f8{}".format(int(link.diameter * 1e3)),
+                                 transform=label_transform, ha="center", va="bottom", fontsize=text_size)
 
-                for comparison in comparison_databases_data.values():
-                    arcpy.AddMessage(comparison)
-                    link = [link for link in comparison.links.values() if
-                            link.fromnodeid in (fromnodeid, tonodeid) and link.tonodeid in (fromnodeid, tonodeid)]
-                    if link:
-                        link = link[0]
-                        uplevel = link.uplevel or comparison.nodes[fromnodeid].invertlevel
-                        dwlevel = link.dwlevel or comparison.nodes[tonodeid].invertlevel
-                        if chainage_0_adj and chainage_1_adj and dwlevel and uplevel and link.diameter:
-                            ax_plot.plot([chainage_0_adj, chainage_1_adj], [uplevel, dwlevel], 'r-', lw=1, alpha=0.5)
-                            ax_plot.plot([chainage_0_adj, chainage_1_adj],
-                                         [uplevel + link.diameter,  dwlevel + link.diameter], 'r-', lw=1, alpha=0.5)
-
-            # Draw Manholes
-            ax_plot.plot(chainage, groundlevels, 'g-', lw=0.8)
-            skip_critical_level_label = False
+            # ---- manholes
+            ax_plot.plot(chainage, groundlevels, "g-", lw=0.8)
+            critical_labelled = False
             for x, groundlevel, invertlevel, criticallevel in zip(chainage, groundlevels, invertlevels, criticallevels):
                 if groundlevel and invertlevel:
-                    rect = Rectangle((x - manhole_width/2, invertlevel), manhole_width, groundlevel - invertlevel, fill=False, edgecolor='black', lw=1.0)
-                    ax_plot.add_patch(rect)
+                    ax_plot.add_patch(Rectangle((x - manhole_width / 2, invertlevel), manhole_width,
+                                                groundlevel - invertlevel, fill=False, edgecolor="black", lw=1.0))
                     if "critical level" in elements_to_display and criticallevel:
-                        ax_plot.plot([x - manhole_width/2, x + manhole_width/2], [criticallevel, criticallevel], 'r-', lw=1.0, label = "Kritisk Kote" if not skip_critical_level_label else None)
-                        skip_critical_level_label = True
+                        ax_plot.plot([x - manhole_width / 2, x + manhole_width / 2], [criticallevel] * 2, "r-",
+                                     lw=1.0, label=None if critical_labelled else "Kritisk Kote")
+                        critical_labelled = True
 
-            cmap = plt.cm.get_cmap('tab10' if arcgis_pro else "Set1")
-
-            # Draw results
-            for idx, scenario in enumerate(scenarios):
-                # Create a new list where the first and last elements of `chain` remain unchanged,
-                # but each middle element is replaced by two elements adjusted by ±half on their value.
-                # For example, if chain elements are numbers, each middle element c is replaced by (c - half) and (c + half).
-                # If elements are tuples, only the second value (c[1]) is adjusted, first value (c[0]) stays the same.
-                modified_chainage = [chainage[0]] + [val for c in chainage[1:-1] for val in (c - manhole_width/2, c + manhole_width/2)] + [chainage[-1]]
-
+            # ---- results: every middle chainage becomes the manhole's left and right edge
+            modified_chainage = ([chainage[0]]
+                                 + [v for c in chainage[1:-1] for v in (c - manhole_width / 2, c + manhole_width / 2)]
+                                 + [chainage[-1]])
+            for idx, (scenario, levels) in enumerate(zip(scenarios, scenario_levels)):
                 link_water_level = []
-                for fromnodeid, tonodeid in zip(path, path[1:]):
-                    water_level = next(
-                        ((pipe.water_level_start, pipe.water_level_end) for pipe in scenario.data
-                         if pipe.start_node == fromnodeid and pipe.end_node == tonodeid),
-                        None
-                    )
-                    if water_level:
-                        link_water_level.extend(water_level)
-                    else:
-                        link_water_level.extend([np.nan, np.nan])
+                for edge in edges:
+                    link_water_level.extend(levels.get(edge, (np.nan, np.nan)))
+                ax_plot.plot(modified_chainage, link_water_level, "--", lw=0.8, color=cmap(idx), label=scenario.name)
 
-                ax_plot.plot(modified_chainage, link_water_level, '--', lw = 0.8, color=cmap(idx), label=scenario.name)
-
-            # Write MUIDs
-            y_max = ax_plot.get_ylim()[1]
+            # ---- annotations, ticks, legend
             if "manhole id" in elements_to_display:
+                y_max = ax_plot.get_ylim()[1]
                 for x, n in zip(chainage, path):
-                    ax_plot.text(x, y_max, str(n), ha='center', va='top', rotation=90, fontsize=font_size or 8)
+                    ax_plot.text(x, y_max, str(n), ha="center", va="top", rotation=90, fontsize=text_size)
 
-
-            # ticks, labels, legend
-            ticks = np.arange(0, np.ceil(chainage[-1] / 50) * 50 + 1, 50)
+            ticks = np.arange(0, x_max + 1, 50)
             ax_plot.set_xticks(ticks)
-            ax_plot.set_xticklabels([str(int(t)) for t in ticks], fontsize=font_size or 8)
+            ax_plot.set_xticklabels([str(int(t)) for t in ticks], fontsize=text_size)
             if "chainage" in elements_to_display:
-                ax_plot.set_xlabel('Stationering (m)')
+                ax_plot.set_xlabel("Stationering (m)")
             else:
                 ax_plot.tick_params(axis="x", which="both", labelbottom=False)
 
             if "elevation" in elements_to_display:
-                ax_plot.set_ylabel('Kote (m)')
+                ax_plot.set_ylabel("Kote (m)")
                 ax_plot.tick_params(axis="y", which="both", labelbottom=False)
 
             if "profile id" in elements_to_display:
-                ax_plot.set_title(u"{} {} {}".format(path[0], u"→" if arcgis_pro else "->", path[-1]))
-            ax_plot.grid(True, linestyle='--', lw=0.5)
-            ax_plot.set_xlim(left=-15, right = np.ceil(chainage[-1] / 50) * 50 + 1)   # only changes the left bound
+                ax_plot.set_title(u"{} {} {}".format(path[0], u"\u2192" if arcgis_pro else "->", path[-1]))
+            ax_plot.grid(True, linestyle="--", lw=0.5)
+            ax_plot.set_xlim(left=-15, right=x_max + 1)
 
+            legend = None
             if "legend" in elements_to_display:
-                if draw_map:
-                    legend = ax_plot.legend(fontsize=font_size or 'small', loc='lower left', bbox_to_anchor=(0, 0.05), borderaxespad=0)
-                else:
-                    legend = ax_plot.legend(fontsize=font_size or 'small', loc='lower left', bbox_to_anchor=(0, 0.05), borderaxespad=0)
-
+                legend = ax_plot.legend(fontsize=font_size or "small", loc="lower left",
+                                        bbox_to_anchor=(0, 0.05), borderaxespad=0)
                 for text in legend.get_texts():
                     text.set_picker(True)
-                    # if False:
-            #     # Create square inset map: e.g., 0.22 x 0.22 in figure coords
-            #     inset_size = 0.55
-            #     map_ax = fig.add_axes([0.6, 0.15, inset_size, inset_size])  # x0, y0, width, height
-            #     # Plot full network in light grey
-            #     links_geoseries.plot(ax=map_ax, color='black', linewidth=0.5)
-            #     # Highlight selected path
-            #     segs = []
-            #     for fromnodeid, tonodeid in zip(path, path[1:]):
-            #         link = [link for link in links.values() if link.fromnodeid == fromnodeid and link.tonodeid == link.tonodeid][0]
-            #         segs.append(link.shapely_geom)
-            #     geo_segs_web = gpd.GeoSeries(segs, crs=origin_CRS).to_crs(webmercator_crs)
-            #     geo_segs_web.plot(ax=map_ax, color='red', linewidth=1)
-            #
-            #     # Get bounds of the red path
-            #     xmin, ymin, xmax, ymax = geo_segs_web.total_bounds
-            #     xmid = (xmin + xmax) / 2
-            #     ymid = (ymin + ymax) / 2
-            #
-            #     # Ensure square extent
-            #     half_extent = max((xmax - xmin), (ymax - ymin)) / 2
-            #     expansion_factor = 2
-            #     half_extent *= expansion_factor
-            #
-            #     map_ax.set_xlim(xmid - half_extent, xmid + half_extent)
-            #     map_ax.set_ylim(ymid - half_extent, ymid + half_extent)
-            #
-            #     # Add basemap
-            #     ctx.add_basemap(map_ax, zoom=19, source=ctx.providers.OpenStreetMap.Mapnik, interpolation='bilinear')
-            #
-            #     map_ax.set_axis_off()
-            #     map_ax.set_axis_off()
+
+            # ---- map: select the path's links in ArcGIS Pro and export a snapshot
             if draw_map:
-                muids = []
-                for fromnodeid, tonodeid in zip(path, path[1:]):
-                    muids.append([link.muid for link in links.values() if
-                                  link.fromnodeid == fromnodeid and link.tonodeid == tonodeid][0])
-
-                where_clause = "MUID IN ('%s')" % ("' , '".join(muids))
-
-                def getExtents(extents):
-                    XMin = min([ext.XMin for ext in extents])
-                    XMax = max([ext.XMax for ext in extents])
-                    YMin = min([ext.YMin for ext in extents])
-                    YMax = max([ext.YMax for ext in extents])
-
-                    return arcpy.Extent(XMin, YMin, XMax, YMax)
+                muids = [link_between[frozenset(edge)].muid for edge in edges]
+                where_clause = "MUID IN ('{}')".format("', '".join(muids))
 
                 for layer in map_obj.listLayers():
                     try:
                         layer.setSelectionSet()
-                    except:
+                    except Exception:
                         pass
-
                 for pipe_layer in pipe_layers:
-                    arcpy.management.SelectLayerByAttribute(pipe_layer_references[pipe_layer.longName], "NEW_SELECTION", where_clause)
+                    arcpy.management.SelectLayerByAttribute(
+                        pipe_layer_references[pipe_layer.longName], "NEW_SELECTION", where_clause)
 
                 view.zoomToAllLayers(True)
+                view.camera.scale = view.camera.scale * zoom_level
 
-                current_scale = view.camera.scale
-                view.camera.scale = current_scale * zoom_level
-
-                temp_dir = tempfile.gettempdir()
-                temp_png = os.path.join(temp_dir, "arcgis_map_snapshot.jpg")
-
-                # Export active map to PNG
-
-                view.exportToJPEG(temp_png, height = 1500, width = 1500, world_file = False, jpeg_quality = 65)
-                from PIL import Image
-
-                # Convert PNG to JPG
-                # with Image.open(temp_png + ".jpg") as img:
-                #     rgb_img = img.convert('RGB')  # Remove alpha channel if present
-                #     temp_jpg = temp_png + ".jpg"
-                #     rgb_img.save(temp_jpg, 'JPEG', quality=65, optimize=True)
-
-                img = mpimg.imread(temp_png)
-                # ax_map.imshow(img)
-                # plt.show()
+                temp_jpg = os.path.join(tempfile.gettempdir(), "arcgis_map_snapshot.jpg")
+                view.exportToJPEG(temp_jpg, height=1500, width=1500, world_file=False, jpeg_quality=65)
                 ax_map.set_axis_off()
-                # ax_map.set_xlim(0, 10)
-                # ax_map.set_ylim(0, 5)
+                ax_map.imshow(mpimg.imread(temp_jpg))
 
-                # img = np.arange(12).reshape(3, 4)
-                # plt.show()
-                # plt.show()
-                # arcpy.AddMessage(ax_map.get_xlim())
-                ax_map.imshow(img)#, extent=[0, 1, 0, 0.66], aspect = 'auto')
-                # ax_map.set_xlim(0, 1)
-                # ax_map.set_ylim(0, 1)
-                # ax_map.set_axis_on()
-
-            # save & close
-            # pdf.savefig(fig)
-            # plt.tight_layout()
-            # fig.subplots_adjust(wspace=0.3)  # horizontal space between plots
+            # ---- save & close
             if output_pdf:
-                if ".png" in output_pdf.lower():
-                    plt.savefig(output_pdf.replace(".png", "_%s-%s.png" % (path[0], path[-1])), format = "png", transparent = True)
-                elif ".svg" in output_pdf.lower():
-                    plt.savefig(output_pdf.replace(".svg", "_%s-%s.svg" % (path[0], path[-1])), format="svg", transparent=True)
-                elif ".jpg" in output_pdf.lower():
-                    plt.savefig(output_pdf.replace(".jpg", "_%s-%s.jpg" % (path[0], path[-1])), format="jpg")
-                elif ".pdf" in output_pdf.lower():
+                if output_ext == ".pdf":
                     pdf.savefig(fig)
+                elif output_ext in image_formats:
+                    fig.savefig("%s_%s-%s%s" % (output_root, path[0], path[-1], output_ext),
+                                **image_formats[output_ext])
                 plt.close(fig)
 
+        # ------------------------------------------------------------------
+        # 6) Show or finish the PDF
+        # ------------------------------------------------------------------
         if not output_pdf:
             import tkinter as tk
             from tkinter.simpledialog import askstring
 
-            def keypress(event):
-                if event.key.lower() == "t":
-                    root = tk.Tk()
-                    root.withdraw()
-
-                    current_w = fig.get_figwidth() * 2.54
-                    current_h = fig.get_figheight() * 2.54
-
-                    size = askstring(
-                        "Change figure size",
-                        "Enter width x height (cm):",
-                        initialvalue=f"{current_w:.1f} x {current_h:.1f}"
-                    )
-
+            def ask(title, prompt, initial):
+                root = tk.Tk()
+                root.withdraw()
+                try:
+                    return askstring(title, prompt, initialvalue=initial)
+                finally:
                     root.destroy()
 
+            def keypress(event):
+                key = (event.key or "").lower()
+                if key == "t":
+                    size = ask("Change figure size", "Enter width x height (cm):",
+                               "{:.1f} x {:.1f}".format(fig.get_figwidth() * 2.54, fig.get_figheight() * 2.54))
                     if size:
                         try:
                             w_cm, h_cm = map(float, size.split("x"))
-
-                            fig.set_size_inches(w_cm / 2.54, h_cm / 2.54, forward=True)
-                            fig.canvas.draw_idle()
-
                         except ValueError:
                             arcpy.AddMessage("Format should be width x height in cm e.g. 15.7 x 10")
-                if event.key.lower() == "e":
-                    arcpy.AddMessage("Pressed e")
+                        else:
+                            fig.set_size_inches(w_cm / 2.54, h_cm / 2.54, forward=True)
+                            fig.canvas.draw_idle()
+                elif key == "e" and legend is not None:
                     legend.set_visible(not legend.get_visible())
-                    event.canvas.draw_idle()
+                    fig.canvas.draw_idle()
 
             def on_pick(event):
-                if isinstance(event.artist, matplotlib.text.Text):
-                    text = event.artist
-
-                    root = tk.Tk()
-                    root.withdraw()
-
-                    new_label = askstring(
-                        "Rename legend label",
-                        "New label:",
-                        initialvalue=text.get_text()
-                    )
-
-                    root.destroy()
-
+                if isinstance(event.artist, Text):
+                    new_label = ask("Rename legend label", "New label:", event.artist.get_text())
                     if new_label:
-                        text.set_text(new_label)
+                        event.artist.set_text(new_label)
                         fig.canvas.draw_idle()
-
-                    return
-
 
             fig.canvas.mpl_connect("pick_event", on_pick)
             fig.canvas.mpl_connect("key_press_event", keypress)
-
             plt.show()
+
         elif pdf:
             pdf.close()
-            if overwrite_or_append:
+            if overwrite_or_append:     # append: merge the new pages onto the existing pdf
                 from pypdf import PdfMerger
                 merger = PdfMerger()
                 merger.append(backup_tempfile)
                 merger.append(tmp_pdf)
-                merger.write(OUTPUT_PDF)
+                merger.write(output_pdf)
                 tmp_pdf.close()
             else:
                 tmp_pdf.close()
-                import shutil
-                shutil.copy(tmp_pdf.name, OUTPUT_PDF)
+                shutil.copy(tmp_pdf.name, output_pdf)
 
+        if output_pdf:
+            os.startfile(os.path.dirname(output_pdf))   # open the folder in Explorer
 
-            # if path_i>2:
-            #     break
-            # plt.close(fig)
-
-            # if overwrite or append is true (meaning it should append), it merges the temporary pdf with the output pdf
-
-        #
-        # print("Saved profiles to: {}".format(OUTPUT_PDF))
-        #
-        if OUTPUT_PDF:
-            os.startfile(os.path.dirname(OUTPUT_PDF))  # Opens folder in Explorer
-        #
+        # ------------------------------------------------------------------
+        # Restore the map's selections and scale
+        # ------------------------------------------------------------------
         if draw_map:
             for pipe_layer in pipe_layers:
                 try:
-                    pipe_layer_references[pipe_layer.longName].setSelectionSet(list(selection_sets[pipe_layer.longName]))
+                    pipe_layer_references[pipe_layer.longName].setSelectionSet(
+                        list(selection_sets[pipe_layer.longName]))
                 except Exception as e:
                     arcpy.AddWarning(str(e))
             map_obj.referenceScale = old_scale
 
-
-        return
-
-    def find_res1d_files(self,folder):
+    def find_res1d_files(self, folder):
         """Find all .res1d files recursively below folder."""
         res1d_files = []
         for root, _, files in os.walk(folder):
@@ -4198,15 +3881,19 @@ class DrawLongitudinalProfiles(object):
         return sorted(res1d_files)
 
     def select_res1d_files(self, files):
-        """Show a Tkinter multi-select dialog and return selected files."""
+        """Show a Tkinter multi-select dialog with a live name filter and return selected files."""
         if not files:
             return []
 
         import tkinter as tk
         from tkinter import ttk
+
+        # Sort by last modified, newest first
+        files = sorted(files, key=os.path.getmtime, reverse=True)
+
         root = tk.Tk()
         root.title("Select Result Files")
-        root.geometry("600x500")
+        root.geometry("1200x500")
 
         frame = ttk.Frame(root, padding=10)
         frame.pack(fill="both", expand=True)
@@ -4216,56 +3903,116 @@ class DrawLongitudinalProfiles(object):
             text="Select one or more .res1d files:"
         ).pack(anchor="w", pady=(0, 5))
 
-        listbox = tk.Listbox(
-            frame,
-            selectmode=tk.EXTENDED,
-            width=80,
+        # --- Filter box -------------------------------------------------------
+        filter_frame = ttk.Frame(frame)
+        filter_frame.pack(fill="x", pady=(0, 5))
+
+        ttk.Label(filter_frame, text="Filter:").pack(side="left", padx=(0, 5))
+        filter_var = tk.StringVar()
+        filter_entry = ttk.Entry(filter_frame, textvariable=filter_var)
+        filter_entry.pack(side="left", fill="x", expand=True)
+        count_label = ttk.Label(filter_frame, text="")
+        count_label.pack(side="left", padx=(10, 0))
+
+        # --- Tree -------------------------------------------------------------
+        tree_frame = ttk.Frame(frame)
+        tree_frame.pack(fill="both", expand=True)
+
+        tree = ttk.Treeview(
+            tree_frame,
+            columns=("file", "folder"),
+            show="headings",
+            selectmode="extended",
         )
-        listbox.pack(side="left", fill="both", expand=True)
+        tree.heading("file", text="File", anchor="w")
+        tree.heading("folder", text="Folder", anchor="w")
+        tree.column("file", width=550, anchor="w")
+        tree.column("folder", width=550, anchor="w")
 
-        scrollbar = ttk.Scrollbar(
-            frame,
-            orient="vertical",
-            command=listbox.yview,
-        )
-        scrollbar.pack(side="right", fill="y")
+        v_scroll = ttk.Scrollbar(tree_frame, orient="vertical", command=tree.yview)
+        h_scroll = ttk.Scrollbar(tree_frame, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=v_scroll.set, xscrollcommand=h_scroll.set)
 
-        listbox.configure(yscrollcommand=scrollbar.set)
+        tree_frame.rowconfigure(0, weight=1)
+        tree_frame.columnconfigure(0, weight=1)
+        tree.grid(row=0, column=0, sticky="nsew")
+        v_scroll.grid(row=0, column=1, sticky="ns")
+        h_scroll.grid(row=1, column=0, sticky="ew")
 
-        # Keep full paths, but only display filenames
-        filenames = [os.path.basename(filepath) for filepath in files]
+        # Pre-compute display values. iid = index into `files`, so the selection
+        # maps back to full paths regardless of filtering.
+        rows = [
+            (str(i),
+             os.path.basename(fp),
+             os.path.basename(os.path.dirname(fp)))
+            for i, fp in enumerate(files)
+        ]
 
-        for filename in filenames:
-            listbox.insert(tk.END, filename)
+        selected_ids = set()  # persists across filter changes
+        rebuilding = False  # guards against selection events during refresh
 
+        def refresh(*_):
+            nonlocal rebuilding
+            terms = filter_var.get().lower().split()
+
+            rebuilding = True
+            tree.delete(*tree.get_children())
+            shown = 0
+            for iid, filename, folder in rows:
+                name = filename.lower()
+                if all(t in name for t in terms):
+                    tree.insert("", "end", iid=iid, values=(filename, folder))
+                    shown += 1
+
+            # Restore selection for rows that are visible again
+            visible_selected = [iid for iid in selected_ids if tree.exists(iid)]
+            if visible_selected:
+                tree.selection_set(visible_selected)
+            rebuilding = False
+
+            count_label.config(text=f"{shown} / {len(rows)}")
+
+        def on_select(_event):
+            if rebuilding:
+                return
+            # Update only visible rows; keep hidden selections intact
+            visible = set(tree.get_children())
+            selected_ids.difference_update(visible)
+            selected_ids.update(tree.selection())
+
+        tree.bind("<<TreeviewSelect>>", on_select)
+        filter_var.trace_add("write", refresh)
+
+        # --- Actions ----------------------------------------------------------
         selected_files = []
 
-        def accept():
-            selected_files.extend(
-                files[i]
-                for i in listbox.curselection()
-            )
+        def accept(_event=None):
+            on_select(None)  # make sure the latest selection is captured
+            selected_files.extend(files[int(iid)] for iid in sorted(selected_ids, key=int))
             root.destroy()
 
-        def cancel():
+        def cancel(_event=None):
             root.destroy()
 
-        listbox.bind("<Double-Button-1>", lambda event: accept())
+        def double_click(event):
+            iid = tree.identify_row(event.y)
+            if iid:
+                selected_ids.clear()
+                selected_ids.add(iid)
+                accept()
+
+        tree.bind("<Double-Button-1>", double_click)
+        root.bind("<Return>", accept)
+        root.bind("<Escape>", cancel)
 
         button_frame = ttk.Frame(frame)
         button_frame.pack(fill="x", pady=(10, 0))
 
-        ttk.Button(
-            button_frame,
-            text="OK",
-            command=accept,
-        ).pack(side="right", padx=(5, 0))
+        ttk.Button(button_frame, text="OK", command=accept).pack(side="right", padx=(5, 0))
+        ttk.Button(button_frame, text="Cancel", command=cancel).pack(side="right")
 
-        ttk.Button(
-            button_frame,
-            text="Cancel",
-            command=cancel,
-        ).pack(side="right")
+        refresh()
+        filter_entry.focus_set()
 
         root.mainloop()
 
